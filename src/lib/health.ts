@@ -56,3 +56,40 @@ export const DEFAULT_MEDS = (today: string): Omit<Med, 'id'>[] => [
   { name: 'Vitamina D', dose: '8 gotas', times: ['10:00'], active: true, startDate: today, notes: 'Indicada por el pediatra.', createdAt: Date.now() },
   { name: 'Hierro', dose: '1 ml', times: ['10:00'], active: true, startDate: today, notes: 'Indicado por el pediatra.', createdAt: Date.now() },
 ];
+
+/** Archivo de calendario (.ics) con una alarma diaria por cada horario de los
+ *  remedios activos. El calendario del celular sí suena, aunque la app esté cerrada. */
+export function medsIcs(meds: Med[], fromDate: string, stamp = Date.now()): string {
+  const active = meds.filter((m) => m.active && (!m.endDate || m.endDate >= fromDate));
+  const byTime = new Map<string, Med[]>();
+  for (const m of active) for (const t of m.times) if (/^\d{1,2}:\d{2}$/.test(t)) byTime.set(t.padStart(5, '0'), [...(byTime.get(t.padStart(5, '0')) || []), m]);
+  const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
+  const d = (s: string) => s.replace(/-/g, '');
+  const utc = new Date(stamp).toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Nuestras noches//Remedios//ES', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH'];
+  for (const [t, ms] of [...byTime].sort()) {
+    const start = ms.map((m) => (m.startDate > fromDate ? m.startDate : fromDate)).sort()[0];
+    const ends = ms.map((m) => m.endDate);
+    const until = ends.every(Boolean) ? (ends as string[]).sort().at(-1)! : '';
+    const what = ms.map((m) => `${m.name} (${m.dose})`).join(' y ');
+    const title = `💊 ${what}`;
+    lines.push(
+      'BEGIN:VEVENT',
+      `UID:nn-med-${t.replace(':', '')}-${ms.map((m) => m.id).join('-')}@nuestras-noches`,
+      `DTSTAMP:${utc}`,
+      `DTSTART:${d(start)}T${t.replace(':', '')}00`,
+      'DURATION:PT5M',
+      `RRULE:FREQ=DAILY${until ? `;UNTIL=${d(until)}T235959` : ''}`,
+      `SUMMARY:${esc(title)}`,
+      `DESCRIPTION:${esc(`Hora de ${what}. Después marcalo en Nuestras noches → Salud.`)}`,
+      'BEGIN:VALARM',
+      'ACTION:DISPLAY',
+      `DESCRIPTION:${esc(title)}`,
+      'TRIGGER:PT0M',
+      'END:VALARM',
+      'END:VEVENT',
+    );
+  }
+  lines.push('END:VCALENDAR');
+  return lines.join('\r\n') + '\r\n';
+}

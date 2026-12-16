@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useStore } from '../lib/store';
 import { useCol } from '../lib/useCol';
 import { newId } from '../lib/backend';
-import { APPT_KIND, DEFAULT_MEDS, REMIND_OPTIONS, doseKey, medOn, type Appointment, type Growth, type Med, type MedDose } from '../lib/health';
+import { APPT_KIND, DEFAULT_MEDS, medsIcs, REMIND_OPTIONS, doseKey, medOn, type Appointment, type Growth, type Med, type MedDose } from '../lib/health';
 import { addDays, dayStart, fromLocalInput, hhmm, longDate, shortDate, toLocalInput, todayKey, ageOf } from '../lib/time';
 import { Confirm, Empty, Icon, Section, Sheet, toast, useNow } from '../components/ui';
 
@@ -368,9 +368,41 @@ function Meds() {
         ))}
       </div>
       {meds.length > 0 && <p className="mt-2 text-xs text-muted">Verde: se dio. Rosado: quedó sin marcar.</p>}
+      {meds.some((m) => m.active) && (
+        <div className="card mt-5 p-4">
+          <p className="font-semibold">⏰ Alarmas que suenan</p>
+          <p className="mt-1 text-sm">Agregá los horarios al calendario del celular: suena a la hora aunque la app esté cerrada.</p>
+          <button className="btn btn-soft mt-3 w-full" onClick={() => addMedAlarms(meds, today)}>
+            Agregar alarmas al calendario
+          </button>
+          <p className="mt-2 text-xs text-muted">Si cambian el horario, borrá el evento viejo del calendario y volvé a agregarlo.</p>
+        </div>
+      )}
       <MedEditor open={!!edit} med={edit === 'new' ? null : edit} onClose={() => setEdit(null)} />
     </>
   );
+}
+
+async function addMedAlarms(meds: Med[], today: string) {
+  const ics = medsIcs(meds, today);
+  const file = new File([ics], 'alarmas-remedios.ics', { type: 'text/calendar' });
+  const nav = navigator as Navigator & { canShare?: (d: { files: File[] }) => boolean };
+  if (nav.canShare?.({ files: [file] })) {
+    try {
+      await nav.share({ files: [file] });
+      return;
+    } catch (e: any) {
+      if (e?.name === 'AbortError') return;
+    }
+  }
+  const url = URL.createObjectURL(file);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = file.name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 function MedEditor({ open, med, onClose }: { open: boolean; med: Med | null; onClose: () => void }) {
