@@ -67,3 +67,18 @@ export async function testPush(): Promise<number> {
   if (error) throw new Error('El servidor no pudo enviar la prueba.');
   return (data as any)?.sent ?? 0;
 }
+
+/** Al abrir la app: si este celular tiene una suscripción activa, la vuelve a
+ *  guardar en el servidor (iPhone puede cambiarla sin avisar). */
+export async function syncPush(familyId: string): Promise<void> {
+  try {
+    if (!sb || !('Notification' in window) || Notification.permission !== 'granted') return;
+    const r = await reg();
+    const sub = await r?.pushManager.getSubscription();
+    if (!sub) return;
+    const json = sub.toJSON();
+    await sb.from('push_subscriptions').upsert({ endpoint: json.endpoint, family_id: familyId, subscription: json, user_agent: navigator.userAgent.slice(0, 200) });
+  } catch {
+    /* sin conexión: se reintenta la próxima vez */
+  }
+}

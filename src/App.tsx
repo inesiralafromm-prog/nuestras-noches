@@ -15,6 +15,8 @@ import { Library } from './screens/Library';
 import { Settings } from './screens/Settings';
 import { NightAssistant } from './screens/NightAssistant';
 import { minuteOfDay } from './lib/time';
+import { useSession } from './lib/supabase';
+import { syncPush } from './lib/push';
 
 export type Route = 'hoy' | 'registro' | 'plan' | 'evolucion' | 'biblioteca' | 'ajustes' | 'noche' | 'comidas' | 'salud' | 'repaso';
 const ROUTES: Route[] = ['hoy', 'registro', 'plan', 'evolucion', 'biblioteca', 'ajustes', 'noche', 'comidas', 'salud', 'repaso'];
@@ -50,6 +52,10 @@ export function isNightTime(from: string, to: string, now = Date.now()) {
 
 function Shell() {
   const s = useStore();
+  const ses = useSession();
+  useEffect(() => {
+    if (ses?.familyId) void syncPush(ses.familyId);
+  }, [ses?.familyId]);
   const [route, setRoute] = useState<Route>(readHash);
   const [quick, setQuick] = useState(false);
   const [more, setMore] = useState(false);
