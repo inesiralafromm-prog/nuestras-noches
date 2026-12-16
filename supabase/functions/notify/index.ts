@@ -10,7 +10,7 @@ import webpush from 'npm:web-push@3.6.7';
 const SECRET = Deno.env.get('NOTIFY_SECRET') || '';
 const VAPID_PUBLIC = Deno.env.get('VAPID_PUBLIC_KEY') || '';
 const VAPID_PRIVATE = Deno.env.get('VAPID_PRIVATE_KEY') || '';
-const VAPID_SUBJECT = Deno.env.get('VAPID_SUBJECT') || 'mailto:avisos@nuestras-noches.invalid';
+const VAPID_SUBJECT = Deno.env.get('VAPID_SUBJECT') || 'https://inesiralafromm-prog.github.io'; // Apple rechaza direcciones .invalid
 const APP_URL = Deno.env.get('APP_URL') || './';
 
 webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC, VAPID_PRIVATE);
