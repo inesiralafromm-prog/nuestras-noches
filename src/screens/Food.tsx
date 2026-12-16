@@ -1,35 +1,67 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../lib/store';
 import { useCol } from '../lib/useCol';
 import { newId } from '../lib/backend';
 import { FEEDING_GUIDES, FOODS, FOOD_SOURCES, INTRO_PLAN, RECIPES, type Food as FoodT, type Recipe } from '../content/foods';
-import { REACTIONS, VERDICTS, buildPlan, nextNewFoods, recipesFor, summarize, type DayPlan, type FoodSummary, type FoodTry, type Reaction, type Verdict } from '../lib/food';
-import { addDays, ageOf, dayStart, fromLocalInput, hhmm, shortDate, toLocalInput, todayKey } from '../lib/time';
-import { Empty, Icon, Section, Sheet, toast } from '../components/ui';
+import { emoji } from '../content/foodEmoji';
+import { buildPlan, summarize, type DayPlan, type FoodTry, type Verdict } from '../lib/food';
+import { addDays, ageOf, dayStart, shortDate, todayKey } from '../lib/time';
+import { Icon, Sheet, toast } from '../components/ui';
 
-type Tab = 'hoy' | 'alimentos' | 'recetas' | 'compras' | 'guia';
-type Settings = { id: string; started: boolean; startDate?: string; reminder: string; meals: 1 | 2; allergenGap: number };
+type Tab = 'hoy' | 'alimentos' | 'recetas' | 'compras';
+type Settings = { id: string; started: boolean; startDate?: string; reminder: string; allergenGap: number };
 type Pantry = { id: string; have: boolean };
 type Shop = { id: string; text: string; foodId?: string; done: boolean; createdAt: number };
-type MealPlanDoc = DayPlan & { id: string };
+type PlanDoc = DayPlan & { id: string };
 
 const FOOD = new Map(FOODS.map((f) => [f.id, f]));
-const FATS = new Set(FOODS.filter((f) => f.group === 'grasas').map((f) => f.id));
-const DEFAULTS: Settings = { id: 'settings', started: false, reminder: '12:30', meals: 1, allergenGap: 3 };
+const DEFAULTS: Settings = { id: 'settings', started: false, reminder: '12:30', allergenGap: 3 };
+const FACES: { v: Verdict; face: string; label: string }[] = [
+  { v: 'le gustó', face: '😋', label: 'Le gustó' },
+  { v: 'más o menos', face: '😐', label: 'Más o menos' },
+  { v: 'no le gustó', face: '🙅', label: 'No quiso' },
+];
+const nm = (id: string) => FOOD.get(id)?.name ?? id;
+const low = (id: string) => nm(id).toLowerCase();
 
-function useFoodData() {
+function useFood() {
+  const s = useStore();
   const tries = useCol<FoodTry>('foodTries', (a, b) => b.at - a.at);
   const pantryList = useCol<Pantry>('pantry');
   const shopping = useCol<Shop>('shopping', (a, b) => a.createdAt - b.createdAt);
-  const plans = useCol<MealPlanDoc>('mealPlan', (a, b) => a.id.localeCompare(b.id));
+  const plans = useCol<PlanDoc>('mealPlan', (a, b) => a.id.localeCompare(b.id));
   const feeding = useCol<Settings>('feeding');
   const settings = { ...DEFAULTS, ...(feeding.find((x) => x.id === 'settings') || {}) };
   const sum = useMemo(() => summarize(tries), [tries]);
-  const pantry = useMemo(() => Object.fromEntries(pantryList.map((p) => [p.id, p.have])), [pantryList]);
-  return { tries, sum, pantry, shopping, plans, settings };
+  const pantry = useMemo(() => Object.fromEntries(pantryList.map((p) => [p.id, p.have])) as Record<string, boolean>, [pantryList]);
+  const months = s.family?.birth ? ageOf(s.family.birth).months : 6;
+
+  /** Anota que probó uno o varios alimentos */
+  const log = async (foodIds: string[], verdict: Verdict, at = Date.now()) => {
+    const ids: string[] = [];
+    for (const foodId of foodIds) {
+      const id = newId();
+      ids.push(id);
+      await s.put(`foodTries/${id}`, { id, foodId, at, verdict, reaction: 'ninguna', by: s.me });
+    }
+    const ev = await s.saveEvent({ kind: 'solids', start: at, end: at, notes: foodIds.map(nm).join(', ') + ` · ${verdict}` });
+    return { ids, eventId: ev.id };
+  };
+  const addToShopping = async (foodIds: string[]) => {
+    const inList = new Set(shopping.filter((x) => !x.done && x.foodId).map((x) => x.foodId));
+    const add = foodIds.filter((f) => !inList.has(f));
+    for (const f of add) {
+      const id = newId();
+      await s.put(`shopping/${id}`, { id, text: nm(f), foodId: f, done: false, createdAt: Date.now() });
+    }
+    return add.length;
+  };
+  return { tries, sum, pantry, shopping, plans, settings, months, log, addToShopping };
 }
+type Data = ReturnType<typeof useFood>;
 
 export function Food() {
+  const s = useStore();
   const [tab, setTab] = useState<Tab>(() => (sessionStorage.getItem('nn-food-tab') as Tab) || 'hoy');
   useEffect(() => {
     try {
@@ -38,567 +70,501 @@ export function Food() {
       /* opcional */
     }
   }, [tab]);
-  const data = useFoodData();
-  const [log, setLog] = useState<{ foodIds: string[]; plan?: { date: string; index: number } } | null>(null);
+  const data = useFood();
   const [food, setFood] = useState<FoodT | null>(null);
-  return (
-    <div>
-      <header className="pt-4">
-        <h1 className="font-serif text-[38px] leading-none text-forest">Comidas</h1>
-        <div className="scroll-x mt-4 flex gap-1 rounded-full bg-sand p-1 text-[13px]">
-          {(
-            [
-              ['hoy', 'Hoy'],
-              ['alimentos', 'Alimentos'],
-              ['recetas', 'Recetas'],
-              ['compras', 'Compras'],
-              ['guia', 'Guía'],
-            ] as const
-          ).map(([k, l]) => (
-            <button key={k} className={`min-h-10 flex-1 whitespace-nowrap rounded-full px-2 ${tab === k ? 'bg-card font-semibold' : ''}`} onClick={() => setTab(k)}>
-              {l}
-            </button>
-          ))}
-        </div>
-      </header>
-      {tab === 'hoy' && <TodayFood data={data} onLog={setLog} onFood={setFood} onTab={setTab} />}
-      {tab === 'alimentos' && <FoodList data={data} onFood={setFood} />}
-      {tab === 'recetas' && <Recipes data={data} onLog={setLog} />}
-      {tab === 'compras' && <Shopping data={data} />}
-      {tab === 'guia' && <Guide />}
-      <LogMeal open={!!log} init={log} data={data} onClose={() => setLog(null)} />
-      <FoodSheet food={food} data={data} onClose={() => setFood(null)} onLog={(id) => setLog({ foodIds: [id] })} />
-      <p className="mt-10 text-center text-xs text-muted">
-        Orientación general basada en guías (OMS, MSP, AAP, NHS). Ante dudas, consultá al pediatra. Si hay dificultad para respirar, hinchazón de cara o labios, o mucho decaimiento: <strong>911</strong>.
-      </p>
-    </div>
-  );
-}
+  const [opts, setOpts] = useState(false);
+  const [guide, setGuide] = useState(false);
 
-type Data = ReturnType<typeof useFoodData>;
-
-const STATE_STYLE: Record<string, string> = {
-  'sin probar': 'bg-sand text-ink',
-  'le gustó': 'bg-sage-soft text-forest',
-  'más o menos': 'bg-lav text-lav-ink',
-  'no le gustó': 'bg-terra-soft text-terra-ink',
-  reacción: 'bg-terra text-white',
-};
-
-function Badge({ s }: { s?: FoodSummary }) {
-  const st = s?.state || 'sin probar';
-  return <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] ${STATE_STYLE[st]}`}>{st === 'sin probar' ? 'Sin probar' : st === 'reacción' ? 'Reacción' : st.charAt(0).toUpperCase() + st.slice(1)}</span>;
-}
-
-// ---------------------------------------------------------------------------
-function TodayFood({ data, onLog, onFood, onTab }: { data: Data; onLog: (x: { foodIds: string[]; plan?: { date: string; index: number } }) => void; onFood: (f: FoodT) => void; onTab: (t: Tab) => void }) {
-  const s = useStore();
-  const today = todayKey();
-  const months = s.family?.birth ? ageOf(s.family.birth).months : 6;
-  const { settings, sum, plans, pantry, tries } = data;
-  const todayPlan = plans.find((p) => p.id === today);
-  const week = plans.filter((p) => p.id >= today && p.id <= addDays(today, 6));
-  const tried = FOODS.filter((f) => sum[f.id]).length;
-  const allergens = FOODS.filter((f) => f.allergen);
-  const allergensTried = allergens.filter((f) => sum[f.id]);
-  const next = nextNewFoods(FOODS, sum, months).slice(0, 4);
-  const needed = [...new Set(week.flatMap((p) => p.items.flatMap((i) => (i.done ? [] : i.foodIds))))].filter((id) => !pantry[id]);
-  const [busy, setBusy] = useState(false);
-
-  const makePlan = async () => {
-    setBusy(true);
-    try {
-      const ps = buildPlan({ foods: FOODS, recipes: RECIPES, sum, months, start: today, days: 7, allergenGap: settings.allergenGap, meals: settings.meals });
-      for (const p of ps) {
-        const old = plans.find((x) => x.id === p.date);
-        if (old?.items.some((i) => i.done)) continue; // no pisar días ya empezados
-        await s.put(`mealPlan/${p.date}`, p);
-      }
-      toast('Plan de la semana listo');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  if (!settings.started)
+  if (!data.settings.started)
     return (
-      <div className="mt-5 space-y-4">
-        <div className="card p-5">
-          <p className="eyebrow">Alimentación complementaria</p>
-          <h2 className="mt-1 text-xl font-semibold">{INTRO_PLAN.title}</h2>
-          <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm">
-            {INTRO_PLAN.points.map((p, i) => (
-              <li key={i}>{p}</li>
-            ))}
+      <div>
+        <h1 className="pt-4 font-serif text-[38px] leading-none text-forest">Comidas</h1>
+        <div className="card mt-6 p-6 text-center">
+          <p className="text-5xl">🥄</p>
+          <p className="mt-3 text-xl font-semibold">Empezar con las comidas</p>
+          <ul className="mx-auto mt-4 max-w-xs space-y-2 text-left">
+            <li>🗓️ Un alimento nuevo por día</li>
+            <li>😋 Tocás una carita para anotar si le gustó</li>
+            <li>🤱 La teta sigue siendo la base</li>
           </ul>
-          <button
-            className="btn btn-primary mt-5 w-full"
-            onClick={async () => {
-              await s.put('feeding/settings', { ...settings, started: true, startDate: today });
-              toast('¡Empezamos!');
-            }}
-          >
-            Empezar con las comidas
+          <button className="btn btn-primary mt-6 w-full" onClick={() => s.put('feeding/settings', { ...data.settings, started: true, startDate: todayKey() })}>
+            Empezar
           </button>
-          <button className="btn btn-ghost mt-2 w-full" onClick={() => onTab('guia')}>
+          <button className="btn btn-ghost mt-2 w-full" onClick={() => setGuide(true)}>
             Leer la guía primero
           </button>
         </div>
+        <GuideSheet open={guide} onClose={() => setGuide(false)} />
       </div>
     );
 
   return (
-    <>
-      <div className="mt-5 grid grid-cols-2 gap-3">
-        <div className="card p-4">
-          <p className="text-2xl font-semibold tabular-nums">
-            {tried}
-            <span className="text-base font-normal text-muted"> / {FOODS.length}</span>
-          </p>
-          <p className="text-xs text-muted">alimentos probados</p>
-        </div>
-        <div className="card p-4">
-          <p className="text-2xl font-semibold tabular-nums">
-            {allergensTried.length}
-            <span className="text-base font-normal text-muted"> / {allergens.length}</span>
-          </p>
-          <p className="text-xs text-muted">alérgenos ofrecidos</p>
-        </div>
+    <div>
+      <header className="flex items-center justify-between pt-4">
+        <h1 className="font-serif text-[38px] leading-none text-forest">Comidas</h1>
+        <button className="grid h-11 w-11 place-items-center rounded-full text-forest" aria-label="Opciones de comidas" onClick={() => setOpts(true)}>
+          <Icon name="gear" />
+        </button>
+      </header>
+      <div className="mt-4 flex gap-1 rounded-full bg-sand p-1 text-[14px]">
+        {(
+          [
+            ['hoy', 'Hoy'],
+            ['alimentos', 'Alimentos'],
+            ['recetas', 'Recetas'],
+            ['compras', 'Compras'],
+          ] as const
+        ).map(([k, l]) => (
+          <button key={k} className={`min-h-10 flex-1 rounded-full ${tab === k ? 'bg-card font-semibold' : ''}`} onClick={() => setTab(k)}>
+            {l}
+            {k === 'compras' && data.shopping.some((x) => !x.done) ? ` · ${data.shopping.filter((x) => !x.done).length}` : ''}
+          </button>
+        ))}
       </div>
-
-      <Section title="Hoy">
-        {todayPlan?.items.length ? (
-          <div className="space-y-2">
-            {todayPlan.items.map((it, i) => (
-              <div key={i} className="card p-4">
-                <div className="flex items-start justify-between gap-3">
-                  <span>
-                    <span className="eyebrow">{it.slot === 'almuerzo' ? 'Almuerzo' : 'Cena'}</span>
-                    <span className="block font-semibold">{it.label}</span>
-                  </span>
-                  {it.done ? <span className="rounded-full bg-sage-soft px-2 py-0.5 text-xs text-forest">Comió ✓</span> : null}
-                </div>
-                {it.newFood && FOOD.get(it.newFood) && (
-                  <button className="mt-2 text-left text-sm text-forest underline" onClick={() => onFood(FOOD.get(it.newFood!)!)}>
-                    Cómo preparar {FOOD.get(it.newFood)!.name.toLowerCase()}
-                  </button>
-                )}
-                {!it.done && (
-                  <button className="btn btn-primary mt-3 w-full" onClick={() => onLog({ foodIds: it.foodIds, plan: { date: today, index: i } })}>
-                    Ya comió: anotar qué tal
-                  </button>
-                )}
-              </div>
-            ))}
-            {todayPlan.why?.length > 0 && (
-              <ul className="space-y-1 px-1 text-xs text-muted">
-                {todayPlan.why.map((w, i) => (
-                  <li key={i}>· {w}</li>
-                ))}
-              </ul>
-            )}
-          </div>
-        ) : (
-          <Empty icon="spoon" title="Todavía no hay plan para hoy" text="Armá el plan de la semana: un alimento nuevo por día, con los alérgenos espaciados." />
-        )}
-        <div className="mt-3 flex gap-2">
-          <button className="btn btn-soft flex-1" disabled={busy} onClick={makePlan}>
-            {week.length ? 'Rehacer el plan' : 'Armar plan de la semana'}
-          </button>
-          <button className="btn btn-ghost flex-1" onClick={() => onLog({ foodIds: [] })}>
-            Anotar otra comida
-          </button>
-        </div>
-      </Section>
-
-      {week.length > 1 && (
-        <Section title="Esta semana">
-          <div className="card px-4">
-            {week.map((p) => (
-              <div key={p.id} className="border-b border-line py-3 last:border-0">
-                <p className="text-xs text-muted">{p.id === today ? 'Hoy' : shortDate(dayStart(p.id) + 12 * 3600_000)}</p>
-                {p.items.map((it, i) => (
-                  <p key={i} className={`text-sm ${it.done ? 'text-muted line-through' : ''}`}>
-                    {it.label}
-                  </p>
-                ))}
-              </div>
-            ))}
-          </div>
-        </Section>
-      )}
-
-      {needed.length > 0 && (
-        <Section title="Para el plan te falta">
-          <div className="card p-4">
-            <div className="flex flex-wrap gap-2">
-              {needed.map((id) => (
-                <button key={id} className="chip" onClick={() => s.put(`pantry/${id}`, { have: true })}>
-                  {FOOD.get(id)?.name} <span className="text-xs text-muted">· lo tengo</span>
-                </button>
-              ))}
-            </div>
-            <button
-              className="btn btn-soft mt-3 w-full"
-              onClick={async () => {
-                const have = new Set(data.shopping.filter((x) => !x.done && x.foodId).map((x) => x.foodId));
-                for (const id of needed.filter((x) => !have.has(x))) {
-                  const sid = newId();
-                  await s.put(`shopping/${sid}`, { id: sid, text: FOOD.get(id)!.name, foodId: id, done: false, createdAt: Date.now() });
-                }
-                toast('Agregado a la lista de compras');
-              }}
-            >
-              <Icon name="cart" size={18} /> Agregar todo a compras
-            </button>
-          </div>
-        </Section>
-      )}
-
-      {next.length > 0 && (
-        <Section title="Próximos para probar">
-          <div className="card px-4">
-            {next.map((f) => (
-              <button key={f.id} className="flex w-full items-center justify-between gap-3 border-b border-line py-3 text-left last:border-0" onClick={() => onFood(f)}>
-                <span>
-                  <span className="block font-medium">{f.name}</span>
-                  <span className="block text-xs text-muted">{[f.iron && 'aporta hierro', f.allergen && `alérgeno: ${f.allergen}`].filter(Boolean).join(' · ') || f.group}</span>
-                </span>
-                <Icon name="right" size={18} className="text-muted" />
-              </button>
-            ))}
-          </div>
-        </Section>
-      )}
-
-      {tries.length > 0 && (
-        <Section title="Últimas comidas">
-          <div className="card px-4">
-            {tries.slice(0, 8).map((t) => (
-              <div key={t.id} className="flex items-center justify-between gap-3 border-b border-line py-2.5 text-sm last:border-0">
-                <span>
-                  {FOOD.get(t.foodId)?.name || t.foodId} <span className="text-xs text-muted">· {shortDate(t.at)} {hhmm(t.at)}</span>
-                </span>
-                <Badge s={{ ...(data.sum[t.foodId] as FoodSummary), state: t.reaction !== 'ninguna' ? 'reacción' : t.verdict }} />
-              </div>
-            ))}
-          </div>
-        </Section>
-      )}
-
-      <Section title="Ajustes de comidas">
-        <div className="card space-y-3 p-4 text-sm">
-          <label className="flex items-center justify-between gap-3">
-            <span>Aviso de la comida</span>
-            <input type="time" className="field w-32" value={settings.reminder} onChange={(e) => s.put('feeding/settings', { ...settings, reminder: e.target.value })} />
-          </label>
-          <div className="flex items-center justify-between gap-3">
-            <span>Comidas por día en el plan</span>
-            <div className="flex gap-1">
-              {[1, 2].map((n) => (
-                <button key={n} className="chip" aria-pressed={settings.meals === n} onClick={() => s.put('feeding/settings', { ...settings, meals: n })}>
-                  {n}
-                </button>
-              ))}
-            </div>
-          </div>
-          <p className="text-xs text-muted">El aviso pregunta si ya comió y qué toca probar. Se activa o desactiva en Ajustes → Notificaciones.</p>
-        </div>
-      </Section>
-    </>
+      {tab === 'hoy' && <TodayFood data={data} onFood={setFood} onTab={setTab} />}
+      {tab === 'alimentos' && <FoodGrid data={data} onFood={setFood} />}
+      {tab === 'recetas' && <Recipes data={data} />}
+      {tab === 'compras' && <Shopping data={data} />}
+      <FoodSheet food={food} data={data} onClose={() => setFood(null)} />
+      <Sheet open={opts} onClose={() => setOpts(false)} title="Opciones">
+        <label className="flex items-center justify-between gap-3">
+          <span>Aviso para preguntar si comió</span>
+          <input type="time" className="field w-32" value={data.settings.reminder} onChange={(e) => s.put('feeding/settings', { ...data.settings, reminder: e.target.value })} />
+        </label>
+        <p className="mt-1 text-xs text-muted">Se prende o apaga en Ajustes → Notificaciones.</p>
+        <button
+          className="btn btn-soft mt-5 w-full"
+          onClick={() => {
+            setOpts(false);
+            setGuide(true);
+          }}
+        >
+          Guía y fuentes
+        </button>
+      </Sheet>
+      <GuideSheet open={guide} onClose={() => setGuide(false)} />
+    </div>
   );
 }
 
 // ---------------------------------------------------------------------------
-const GROUPS = [...new Set(FOODS.map((f) => f.group))];
-
-function FoodList({ data, onFood }: { data: Data; onFood: (f: FoodT) => void }) {
-  const [q, setQ] = useState('');
-  const [g, setG] = useState<string>('todos');
-  const [st, setSt] = useState<string>('todos');
-  const list = FOODS.filter((f) => (g === 'todos' || f.group === g) && (st === 'todos' || (data.sum[f.id]?.state || 'sin probar') === st) && f.name.toLowerCase().includes(q.trim().toLowerCase()));
+function Faces({ onPick, small = false }: { onPick: (v: Verdict) => void; small?: boolean }) {
   return (
-    <>
-      <input className="field mt-5" placeholder="Buscar alimento" value={q} onChange={(e) => setQ(e.target.value)} />
-      <div className="scroll-x mt-3 flex gap-2">
-        {['todos', ...GROUPS].map((x) => (
-          <button key={x} className="chip whitespace-nowrap" aria-pressed={g === x} onClick={() => setG(x)}>
-            {x === 'todos' ? 'Todos' : x.charAt(0).toUpperCase() + x.slice(1)}
-          </button>
-        ))}
-      </div>
-      <div className="scroll-x mt-2 flex gap-2">
-        {['todos', 'sin probar', 'le gustó', 'más o menos', 'no le gustó', 'reacción'].map((x) => (
-          <button key={x} className="chip whitespace-nowrap text-[13px]" aria-pressed={st === x} onClick={() => setSt(x)}>
-            {x === 'todos' ? 'Cualquier estado' : x.charAt(0).toUpperCase() + x.slice(1)}
-          </button>
-        ))}
-      </div>
-      <div className="card mt-4 px-4">
-        {list.map((f) => (
-          <button key={f.id} className="flex w-full items-center justify-between gap-3 border-b border-line py-3 text-left last:border-0" onClick={() => onFood(f)}>
-            <span className="min-w-0">
-              <span className="block font-medium">{f.name}</span>
-              <span className="block truncate text-xs text-muted">
-                {[f.iron && 'hierro', f.allergen && `alérgeno: ${f.allergen}`, data.pantry[f.id] && 'en casa', data.sum[f.id] && `${data.sum[f.id].tries} ${data.sum[f.id].tries === 1 ? 'vez' : 'veces'}`].filter(Boolean).join(' · ') || f.group}
-              </span>
-            </span>
-            <Badge s={data.sum[f.id]} />
-          </button>
-        ))}
-        {!list.length && <p className="py-6 text-center text-sm text-muted">No hay alimentos con ese filtro.</p>}
-      </div>
-    </>
+    <div className="grid grid-cols-3 gap-2">
+      {FACES.map((f) => (
+        <button key={f.v} className={`flex flex-col items-center justify-center rounded-2xl border border-line bg-card ${small ? 'min-h-[68px]' : 'min-h-[84px]'} active:scale-95`} onClick={() => onPick(f.v)}>
+          <span className={small ? 'text-2xl' : 'text-3xl'}>{f.face}</span>
+          <span className="mt-1 text-[13px] font-medium">{f.label}</span>
+        </button>
+      ))}
+    </div>
   );
 }
 
-function FoodSheet({ food, data, onClose, onLog }: { food: FoodT | null; data: Data; onClose: () => void; onLog: (id: string) => void }) {
+function TodayFood({ data, onFood, onTab }: { data: Data; onFood: (f: FoodT) => void; onTab: (t: Tab) => void }) {
   const s = useStore();
-  if (!food) return null;
-  const hist = data.tries.filter((t) => t.foodId === food.id);
-  const have = !!data.pantry[food.id];
-  return (
-    <Sheet open={!!food} onClose={onClose} title={food.name}>
-      <div className="flex flex-wrap gap-2">
-        <Badge s={data.sum[food.id]} />
-        {food.iron && <span className="rounded-full bg-sage-soft px-2 py-0.5 text-[11px] text-forest">Aporta hierro</span>}
-        {food.allergen && <span className="rounded-full bg-terra-soft px-2 py-0.5 text-[11px] text-terra-ink">Alérgeno: {food.allergen}</span>}
-        <span className="rounded-full bg-sand px-2 py-0.5 text-[11px]">Desde los {food.fromMonths} meses</span>
-      </div>
-      <p className="eyebrow mt-4">Cómo ofrecerlo</p>
-      <p className="mt-1">{food.prepare}</p>
-      {food.choking && (
-        <p className="mt-3 flex gap-2 rounded-2xl bg-terra-soft p-3 text-sm text-terra-ink">
-          <Icon name="alert" size={18} className="mt-0.5 shrink-0" /> {food.choking}
-        </p>
-      )}
-      {food.allergen && <p className="mt-3 rounded-2xl bg-sand p-3 text-sm">Ofrecelo temprano en el día, sin otro alimento nuevo, y observá las horas siguientes. Si lo tolera, conviene seguir ofreciéndolo seguido.</p>}
-      {food.tip && <p className="mt-3 text-sm text-muted">{food.tip}</p>}
-      <label className="mt-4 flex min-h-11 items-center justify-between gap-3">
-        <span>Lo tenemos en casa</span>
-        <input type="checkbox" className="h-5 w-5 accent-[var(--forest)]" checked={have} onChange={(e) => s.put(`pantry/${food.id}`, { have: e.target.checked })} />
-      </label>
-      <button className="btn btn-primary mt-3 w-full" onClick={() => onLog(food.id)}>
-        Anotar que lo probó
-      </button>
-      {hist.length > 0 && (
-        <>
-          <p className="eyebrow mt-5">Historial</p>
-          <ul className="mt-1 space-y-1 text-sm">
-            {hist.map((t) => (
-              <li key={t.id}>
-                {shortDate(t.at)} {hhmm(t.at)} · {t.verdict}
-                {t.reaction !== 'ninguna' ? ` · reacción ${t.reaction === 'leve' ? 'leve' : 'para consultar'}` : ''}
-                {t.notes ? ` · ${t.notes}` : ''} <span className="text-muted">({s.name(t.by)})</span>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-      {RECIPES.some((r) => r.foods.includes(food.id)) && (
-        <>
-          <p className="eyebrow mt-5">Recetas con {food.name.toLowerCase()}</p>
-          <p className="mt-1 text-sm">
-            {RECIPES.filter((r) => r.foods.includes(food.id))
-              .map((r) => r.title)
-              .join(' · ')}
-          </p>
-        </>
-      )}
-    </Sheet>
-  );
-}
+  const today = todayKey();
+  const { plans, sum, settings, months, pantry } = data;
+  const plan = plans.find((p) => p.id === today);
+  const item = plan?.items[0];
+  const nf = item?.newFood ? FOOD.get(item.newFood) : undefined;
+  const [react, setReact] = useState(false);
 
-// ---------------------------------------------------------------------------
-function LogMeal({ open, init, data, onClose }: { open: boolean; init: { foodIds: string[]; plan?: { date: string; index: number } } | null; data: Data; onClose: () => void }) {
-  const s = useStore();
-  const [rows, setRows] = useState<{ foodId: string; verdict: Verdict; reaction: Reaction }[]>([]);
-  const [when, setWhen] = useState('');
-  const [notes, setNotes] = useState('');
-  const [q, setQ] = useState('');
-  const [alarm, setAlarm] = useState(false);
+  // Arma el plan de los próximos 7 días si falta (también lo usan los avisos)
+  const making = useRef(false);
   useEffect(() => {
-    if (!open || !init) return;
-    setRows(init.foodIds.map((foodId) => ({ foodId, verdict: 'le gustó', reaction: 'ninguna' })));
-    setWhen(toLocalInput(Date.now()));
-    setNotes('');
+    if (making.current || plan) return;
+    making.current = true;
+    (async () => {
+      const ps = buildPlan({ foods: FOODS, recipes: RECIPES, sum, months, start: today, days: 7, allergenGap: settings.allergenGap, meals: 1 });
+      for (const p of ps) if (!plans.some((x) => x.id === p.date)) await s.put(`mealPlan/${p.date}`, p);
+    })().finally(() => (making.current = false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plan, today]);
+
+  /** Rehace los días sin completar, salteando los alimentos indicados */
+  const rebuildFrom = async (start: string, skip: string[] = []) => {
+    const ps = buildPlan({ foods: FOODS, recipes: RECIPES, sum, months, start, days: 7, allergenGap: settings.allergenGap, meals: 1, exclude: skip });
+    for (const p of ps) {
+      const old = plans.find((x) => x.id === p.date);
+      if (old?.items.some((i) => i.done)) continue;
+      await s.put(`mealPlan/${p.date}`, p);
+    }
+  };
+
+  const pick = async (v: Verdict) => {
+    if (!plan || !item) return;
+    const r = await data.log([item.newFood || item.foodIds[0]].filter(Boolean) as string[], v);
+    await s.put(`mealPlan/${plan.id}`, { ...plan, id: undefined, items: plan.items.map((x, i) => (i === 0 ? { ...x, done: true, verdict: v, tryIds: r.ids, eventId: r.eventId } : x)) });
+    toast(v === 'no le gustó' ? 'Anotado. Lo volvemos a ofrecer otro día.' : 'Anotado');
+  };
+  const undo = async () => {
+    if (!plan || !item) return;
+    for (const id of item.tryIds || []) await s.remove(`foodTries/${id}`);
+    const ev = s.events.find((e) => e.id === item.eventId);
+    if (ev) await s.deleteEvent(ev);
+    await s.put(`mealPlan/${plan.id}`, { ...plan, id: undefined, items: plan.items.map((x, i) => (i === 0 ? { ...x, done: false, verdict: null, tryIds: [], eventId: null } : x)) });
+  };
+
+  const week = plans.filter((p) => p.id >= today && p.id <= addDays(today, 6));
+  const tomorrow = plans.find((p) => p.id === addDays(today, 1))?.items[0]?.newFood;
+  const tried = FOODS.filter((f) => f.group !== 'grasas' && sum[f.id]).length;
+  const total = FOODS.filter((f) => f.group !== 'grasas').length;
+  const face = FACES.find((f) => f.v === item?.verdict);
+  const companions = (item?.foodIds || []).filter((x) => x !== item?.newFood);
+
+  return (
+    <>
+      <section className="card mt-5 p-5">
+        {nf ? (
+          <>
+            <p className="eyebrow">Hoy prueba</p>
+            <button className="mt-2 flex w-full items-center gap-4 text-left" onClick={() => onFood(nf)}>
+              <span className="text-[52px] leading-none">{emoji(nf)}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-2xl font-semibold leading-tight">{nf.name}</span>
+                <span className="mt-1 block text-sm text-forest underline">Cómo prepararlo</span>
+              </span>
+            </button>
+            {companions.length > 0 && <p className="mt-3 text-sm text-muted">Junto con algo que ya come: {companions.map(low).join(' y ')}.</p>}
+            {nf.allergen && <p className="mt-3 rounded-2xl bg-sand px-3 py-2 text-sm">Es alérgeno: mejor al mediodía, sin otro alimento nuevo.</p>}
+          </>
+        ) : (
+          <>
+            <p className="eyebrow">Hoy</p>
+            <p className="mt-1 text-lg font-semibold">{item ? item.label : 'Preparando el plan…'}</p>
+          </>
+        )}
+
+        {item && !item.done && (
+          <>
+            <p className="mb-2 mt-5 text-sm font-medium">¿Cómo le fue?</p>
+            <Faces onPick={pick} />
+            {nf && (
+              <button className="mt-3 w-full text-center text-sm text-muted underline" onClick={() => rebuildFrom(today, [nf.id])}>
+                Hoy no tengo {nf.name.toLowerCase()}: cambiar
+              </button>
+            )}
+          </>
+        )}
+        {item?.done && (
+          <div className="mt-5 rounded-2xl bg-sage-soft p-4 text-center">
+            <p className="text-lg font-semibold text-forest">
+              {face?.face} {face?.label ?? 'Comió'} ✓
+            </p>
+            <div className="mt-2 flex justify-center gap-4 text-sm">
+              <button className="underline" onClick={() => setReact(true)}>
+                Tuvo una reacción
+              </button>
+              <button className="text-muted underline" onClick={undo}>
+                Deshacer
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {tomorrow && FOOD.get(tomorrow) && !pantry[tomorrow] && (
+        <section className="card mt-3 flex items-center gap-3 p-4">
+          <span className="text-3xl">{emoji(FOOD.get(tomorrow))}</span>
+          <span className="min-w-0 flex-1 text-sm">
+            Mañana: <strong>{nm(tomorrow)}</strong>. ¿Lo tienen?
+          </span>
+          <button className="chip" onClick={() => s.put(`pantry/${tomorrow}`, { have: true })}>
+            Sí
+          </button>
+          <button
+            className="chip"
+            onClick={async () => {
+              await data.addToShopping([tomorrow]);
+              toast('Agregado a compras');
+            }}
+          >
+            Comprar
+          </button>
+        </section>
+      )}
+
+      {week.length > 0 && (
+        <section className="mt-6">
+          <p className="mb-2 font-semibold">Esta semana</p>
+          <div className="scroll-x -mx-5 flex gap-2 px-5 pb-1">
+            {week.map((p) => {
+              const it = p.items[0];
+              const f = it?.newFood ? FOOD.get(it.newFood) : undefined;
+              const d = new Date(dayStart(p.id) + 12 * 3600_000);
+              const wd = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'][d.getUTCDay()];
+              return (
+                <button key={p.id} className={`flex w-[76px] shrink-0 flex-col items-center rounded-2xl border p-2 ${p.id === today ? 'border-forest bg-sage-soft' : 'border-line bg-card'}`} onClick={() => f && onFood(f)}>
+                  <span className="text-xs text-muted">{p.id === today ? 'Hoy' : wd}</span>
+                  <span className="my-1 text-2xl">{it?.done ? '✅' : emoji(f)}</span>
+                  <span className="w-full truncate text-center text-[11px]">{f?.name ?? '—'}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      <button className="card mt-6 w-full p-4 text-left" onClick={() => onTab('alimentos')}>
+        <span className="flex items-baseline justify-between">
+          <span className="font-semibold">
+            Probó {tried} de {total} alimentos
+          </span>
+          <Icon name="right" size={18} className="text-muted" />
+        </span>
+        <span className="mt-2 block h-2 overflow-hidden rounded-full bg-sand">
+          <span className="block h-full rounded-full bg-forest" style={{ width: `${Math.max(2, (tried / total) * 100)}%` }} />
+        </span>
+      </button>
+
+      <OtherFood data={data} />
+      <ReactionSheet open={react} tryIds={item?.tryIds || []} onClose={() => setReact(false)} />
+    </>
+  );
+}
+
+/** Anotar algo que comió fuera del plan */
+function OtherFood({ data }: { data: Data }) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState('');
+  const [sel, setSel] = useState<string[]>([]);
+  const list = FOODS.filter((f) => f.group !== 'grasas' && f.name.toLowerCase().includes(q.trim().toLowerCase()));
+  const close = () => {
+    setOpen(false);
+    setSel([]);
     setQ('');
-    setAlarm(false);
-  }, [open, init]);
-  const opts = q.trim() ? FOODS.filter((f) => f.name.toLowerCase().includes(q.trim().toLowerCase()) && !rows.some((r) => r.foodId === f.id)).slice(0, 6) : [];
-  const save = async () => {
-    if (!rows.length) return toast('Agregá al menos un alimento');
-    const at = fromLocalInput(when);
-    if (!Number.isFinite(at) || at > Date.now() + 60_000) return toast('Revisá la hora');
-    for (const r of rows) {
-      const id = newId();
-      await s.put(`foodTries/${id}`, { id, foodId: r.foodId, at, verdict: r.verdict, reaction: r.reaction, notes: notes.trim() || undefined, by: s.me });
+  };
+  return (
+    <>
+      <button className="btn btn-ghost mt-3 w-full" onClick={() => setOpen(true)}>
+        <Icon name="plus" size={18} /> Comió otra cosa
+      </button>
+      <Sheet open={open} onClose={close} title="¿Qué comió?">
+        <input className="field" placeholder="Buscar" value={q} onChange={(e) => setQ(e.target.value)} />
+        <div className="mt-3 grid max-h-[40vh] grid-cols-3 gap-2 overflow-y-auto">
+          {list.map((f) => (
+            <button key={f.id} className={`flex flex-col items-center rounded-2xl border p-2 ${sel.includes(f.id) ? 'border-forest bg-sage-soft' : 'border-line bg-card'}`} onClick={() => setSel(sel.includes(f.id) ? sel.filter((x) => x !== f.id) : [...sel, f.id])}>
+              <span className="text-2xl">{emoji(f)}</span>
+              <span className="mt-1 text-center text-[12px] leading-tight">{f.name}</span>
+            </button>
+          ))}
+        </div>
+        {sel.length > 0 && (
+          <>
+            <p className="mb-2 mt-4 text-sm font-medium">¿Cómo le fue?</p>
+            <Faces
+              small
+              onPick={async (v) => {
+                await data.log(sel, v);
+                toast('Anotado');
+                close();
+              }}
+            />
+          </>
+        )}
+      </Sheet>
+    </>
+  );
+}
+
+function ReactionSheet({ open, tryIds, onClose }: { open: boolean; tryIds: string[]; onClose: () => void }) {
+  const s = useStore();
+  const tries = useCol<FoodTry>('foodTries');
+  const [strong, setStrong] = useState(false);
+  const close = () => {
+    setStrong(false);
+    onClose();
+  };
+  const mark = async (reaction: 'leve' | 'consultar') => {
+    for (const id of tryIds) {
+      const t = tries.find((x) => x.id === id);
+      if (t) await s.put(`foodTries/${id}`, { ...t, reaction });
     }
-    // también queda en la línea de tiempo del día
-    await s.saveEvent({ kind: 'solids', start: at, end: at, notes: rows.map((r) => `${FOOD.get(r.foodId)?.name} (${r.verdict})`).join(', ') + (notes.trim() ? ` · ${notes.trim()}` : '') });
-    if (init?.plan) {
-      const p = data.plans.find((x) => x.id === init.plan!.date);
-      if (p) await s.put(`mealPlan/${p.id}`, { ...p, id: undefined, items: p.items.map((it, i) => (i === init.plan!.index ? { ...it, done: true } : it)) });
-    }
-    if (rows.some((r) => r.reaction === 'consultar')) setAlarm(true);
+    if (reaction === 'consultar') setStrong(true);
     else {
-      toast('Comida anotada');
-      onClose();
+      toast('Anotado. Consultalo con el pediatra antes de volver a darlo.');
+      close();
     }
   };
   return (
-    <Sheet open={open} onClose={onClose} title="¿Qué comió?">
-      {alarm ? (
-        <div>
+    <Sheet open={open} onClose={close} title="¿Qué reacción tuvo?">
+      {strong ? (
+        <>
           <p className="rounded-2xl bg-terra-soft p-4 text-terra-ink">
-            Anotamos la reacción. <strong>Si tiene dificultad para respirar, hinchazón de labios, cara o lengua, vómitos repetidos o está muy decaída, llamá al 911.</strong> Si es algo leve, consultá al pediatra antes de volver a ofrecer ese alimento.
+            Si le cuesta respirar, se le hinchan labios o cara, vomita varias veces o está muy decaída: <strong>llamá al 911</strong>. Si no, consultá hoy con el pediatra.
           </p>
-          <button className="btn btn-primary mt-4 w-full" onClick={onClose}>
+          <button className="btn btn-primary mt-4 w-full" onClick={close}>
             Entendido
           </button>
-        </div>
-      ) : (
-        <>
-          <label className="block">
-            <span className="eyebrow">Cuándo</span>
-            <input type="datetime-local" className="field mt-1" value={when} onChange={(e) => setWhen(e.target.value)} />
-          </label>
-          <div className="mt-4 space-y-3">
-            {rows.map((r, i) => (
-              <div key={r.foodId} className="card p-3">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold">{FOOD.get(r.foodId)?.name}</span>
-                  <button className="grid h-9 w-9 place-items-center text-muted" aria-label="Quitar" onClick={() => setRows(rows.filter((_, j) => j !== i))}>
-                    <Icon name="x" size={16} />
-                  </button>
-                </div>
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {VERDICTS.map((v) => (
-                    <button key={v} className="chip text-[13px]" aria-pressed={r.verdict === v} onClick={() => setRows(rows.map((x, j) => (j === i ? { ...x, verdict: v } : x)))}>
-                      {v === 'le gustó' ? '😋 Le gustó' : v === 'más o menos' ? '😐 Más o menos' : '🙅 No le gustó'}
-                    </button>
-                  ))}
-                </div>
-                <select className="field mt-2 text-sm" value={r.reaction} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, reaction: e.target.value as Reaction } : x)))}>
-                  {REACTIONS.map((x) => (
-                    <option key={x.v} value={x.v}>
-                      {x.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            ))}
-          </div>
-          <input className="field mt-3" placeholder="Agregar alimento (buscar)" value={q} onChange={(e) => setQ(e.target.value)} />
-          {opts.length > 0 && (
-            <div className="mt-2 flex flex-wrap gap-2">
-              {opts.map((f) => (
-                <button
-                  key={f.id}
-                  className="chip"
-                  onClick={() => {
-                    setRows([...rows, { foodId: f.id, verdict: 'le gustó', reaction: 'ninguna' }]);
-                    setQ('');
-                  }}
-                >
-                  + {f.name}
-                </button>
-              ))}
-            </div>
-          )}
-          <label className="mt-3 block">
-            <span className="eyebrow">Notas (opcional)</span>
-            <input className="field mt-1" value={notes} placeholder="Cuánto comió, textura, cómo lo preparamos…" onChange={(e) => setNotes(e.target.value)} />
-          </label>
-          <button className="btn btn-primary mt-5 w-full" onClick={save}>
-            Guardar
-          </button>
-          <p className="mt-2 text-xs text-muted">Si algo no le gustó, es normal: se puede volver a ofrecer otro día, sin forzar.</p>
         </>
+      ) : (
+        <div className="space-y-2">
+          <button className="btn btn-soft w-full" onClick={() => mark('leve')}>
+            Algo leve: ronchitas, cola paspada
+          </button>
+          <button className="btn btn-soft w-full" onClick={() => mark('consultar')}>
+            Algo que me preocupa
+          </button>
+        </div>
       )}
     </Sheet>
   );
 }
 
 // ---------------------------------------------------------------------------
-function Recipes({ data, onLog }: { data: Data; onLog: (x: { foodIds: string[] }) => void }) {
-  const s = useStore();
-  const months = s.family?.birth ? ageOf(s.family.birth).months : 6;
-  const list = recipesFor(RECIPES, data.sum, months, FATS);
-  const [open, setOpen] = useState<Recipe | null>(null);
+const FILTERS = [
+  { k: 'todos', label: 'Todos' },
+  { k: 'sin probar', label: 'Sin probar' },
+  { k: 'le gustó', label: 'Le gustan' },
+  { k: 'no', label: 'No le gustan' },
+] as const;
+const MARK: Record<string, string> = { 'le gustó': '😋', 'más o menos': '😐', 'no le gustó': '🙅', reacción: '⚠️' };
+
+function FoodGrid({ data, onFood }: { data: Data; onFood: (f: FoodT) => void }) {
+  const [f, setF] = useState<(typeof FILTERS)[number]['k']>('todos');
+  const [q, setQ] = useState('');
+  const st = (x: FoodT) => data.sum[x.id]?.state || 'sin probar';
+  const list = FOODS.filter((x) => x.group !== 'grasas')
+    .filter((x) => (f === 'todos' ? true : f === 'no' ? st(x) === 'no le gustó' || st(x) === 'reacción' : st(x) === f))
+    .filter((x) => x.name.toLowerCase().includes(q.trim().toLowerCase()));
   return (
     <>
-      <p className="mt-5 text-sm text-muted">Primero aparecen las que podés hacer con lo que ya probó. Sin sal, sin azúcar y sin miel.</p>
-      <div className="mt-3 space-y-2">
-        {list.map(({ r, missing }) => {
-          const buy = r.foods.filter((f) => !data.pantry[f]);
-          return (
-            <button key={r.id} className="card w-full p-4 text-left" onClick={() => setOpen(r)}>
-              <span className="block font-semibold">{r.title}</span>
-              <span className="block text-xs text-muted">
-                {r.minutes} min · desde {r.fromMonths} meses · {r.texture}
-              </span>
-              <span className="mt-1 block text-xs">
-                {missing.length ? <span className="text-terra-ink">Sin probar: {missing.map((m) => FOOD.get(m)?.name).join(', ')}</span> : <span className="text-forest">Ya probó todo</span>}
-                {buy.length ? <span className="text-muted"> · faltan {buy.length} en casa</span> : <span className="text-forest"> · tenés todo</span>}
-              </span>
-            </button>
-          );
-        })}
+      <div className="scroll-x -mx-5 mt-5 flex gap-2 px-5">
+        {FILTERS.map((x) => (
+          <button key={x.k} className="chip shrink-0" aria-pressed={f === x.k} onClick={() => setF(x.k)}>
+            {x.label}
+          </button>
+        ))}
+      </div>
+      <input className="field mt-3" placeholder="Buscar" value={q} onChange={(e) => setQ(e.target.value)} />
+      <div className="mt-3 grid grid-cols-3 gap-2">
+        {list.map((x) => (
+          <button key={x.id} className={`relative flex flex-col items-center rounded-2xl border p-3 ${data.sum[x.id] ? 'border-line bg-card' : 'border-dashed border-line'}`} onClick={() => onFood(x)}>
+            {MARK[st(x)] && <span className="absolute right-1.5 top-1 text-sm">{MARK[st(x)]}</span>}
+            <span className={`text-3xl ${data.sum[x.id] ? '' : 'opacity-60'}`}>{emoji(x)}</span>
+            <span className="mt-1 text-center text-[12px] leading-tight">{x.name}</span>
+          </button>
+        ))}
+      </div>
+      {!list.length && <p className="py-8 text-center text-sm text-muted">Nada por acá todavía.</p>}
+    </>
+  );
+}
+
+function FoodSheet({ food, data, onClose }: { food: FoodT | null; data: Data; onClose: () => void }) {
+  const s = useStore();
+  if (!food) return null;
+  const sm = data.sum[food.id];
+  const hist = data.tries.filter((t) => t.foodId === food.id).slice(0, 3);
+  return (
+    <Sheet open onClose={onClose} title={`${emoji(food)} ${food.name}`}>
+      <p className="text-sm text-muted">{sm ? `Lo probó ${sm.tries} ${sm.tries === 1 ? 'vez' : 'veces'} · la última: ${sm.last}` : 'Todavía no lo probó'}</p>
+      <p className="mt-4">{food.prepare}</p>
+      {food.choking && <p className="mt-3 rounded-2xl bg-terra-soft px-3 py-2 text-sm text-terra-ink">⚠️ {food.choking}</p>}
+      {food.allergen && <p className="mt-3 rounded-2xl bg-sand px-3 py-2 text-sm">Es alérgeno: la primera vez, al mediodía y sin otro alimento nuevo.</p>}
+      {food.tip && <p className="mt-3 text-sm text-muted">{food.tip}</p>}
+      <p className="mb-2 mt-5 text-sm font-medium">¿Lo comió hoy?</p>
+      <Faces
+        small
+        onPick={async (v) => {
+          await data.log([food.id], v);
+          toast('Anotado');
+          onClose();
+        }}
+      />
+      <label className="mt-4 flex min-h-11 items-center justify-between gap-3">
+        <span>Lo tenemos en casa</span>
+        <input type="checkbox" className="h-5 w-5 accent-[var(--forest)]" checked={!!data.pantry[food.id]} onChange={(e) => s.put(`pantry/${food.id}`, { have: e.target.checked })} />
+      </label>
+      {hist.length > 0 && <p className="mt-3 text-xs text-muted">{hist.map((t) => `${shortDate(t.at)}: ${FACES.find((f) => f.v === t.verdict)?.face ?? ''}${t.reaction !== 'ninguna' ? ' ⚠️' : ''}`).join(' · ')}</p>}
+    </Sheet>
+  );
+}
+
+// ---------------------------------------------------------------------------
+function Recipes({ data }: { data: Data }) {
+  const s = useStore();
+  const [open, setOpen] = useState<Recipe | null>(null);
+  const [ate, setAte] = useState(false);
+  const main = (r: Recipe) => r.foods.filter((f) => FOOD.get(f)?.group !== 'grasas');
+  const list = RECIPES.filter((r) => r.fromMonths <= Math.max(6, data.months))
+    .map((r) => ({ r, untried: main(r).filter((f) => !data.sum[f]), missing: main(r).filter((f) => !data.pantry[f]) }))
+    .sort((a, b) => a.untried.length - b.untried.length || a.missing.length - b.missing.length);
+  const close = () => {
+    setOpen(null);
+    setAte(false);
+  };
+  return (
+    <>
+      <div className="mt-5 space-y-2">
+        {list.map(({ r, untried, missing }) => (
+          <button key={r.id} className="card w-full p-4 text-left" onClick={() => setOpen(r)}>
+            <span className="text-2xl tracking-widest">{main(r).map((f) => emoji(FOOD.get(f))).join('')}</span>
+            <span className="mt-1 block font-semibold leading-snug">{r.title}</span>
+            <span className="mt-1 block text-xs text-muted">
+              ⏱ {r.minutes} min
+              {missing.length ? ` · falta: ${missing.map(low).join(', ')}` : ' · ✓ tienen todo'}
+              {untried.length ? ' · 🆕 tiene algo que no probó' : ''}
+            </span>
+          </button>
+        ))}
       </div>
       {open && (
-        <Sheet open onClose={() => setOpen(null)} title={open.title}>
+        <Sheet open onClose={close} title={open.title}>
           <p className="text-sm text-muted">
-            {open.minutes} min · {open.texture}
+            ⏱ {open.minutes} min · {open.texture}
           </p>
-          <p className="eyebrow mt-4">Ingredientes</p>
-          <ul className="mt-1 list-disc space-y-1 pl-5">
+          <p className="mb-2 mt-4 font-semibold">¿Qué hay en casa?</p>
+          <div className="flex flex-wrap gap-2">
+            {main(open).map((f) => (
+              <button key={f} className="chip" aria-pressed={!!data.pantry[f]} onClick={() => s.put(`pantry/${f}`, { have: !data.pantry[f] })}>
+                {emoji(FOOD.get(f))} {nm(f)} {data.pantry[f] ? '✓' : ''}
+              </button>
+            ))}
+          </div>
+          <p className="mb-1 mt-5 font-semibold">Ingredientes</p>
+          <ul className="list-disc space-y-1 pl-5 text-sm">
             {open.ingredients.map((x, i) => (
               <li key={i}>{x}</li>
             ))}
           </ul>
-          <p className="eyebrow mt-4">En casa</p>
-          <div className="mt-1 flex flex-wrap gap-2">
-            {open.foods.map((f) => (
-              <button key={f} className="chip" aria-pressed={!!data.pantry[f]} onClick={() => s.put(`pantry/${f}`, { have: !data.pantry[f] })}>
-                {data.pantry[f] ? '✓ ' : ''}
-                {FOOD.get(f)?.name}
-              </button>
-            ))}
-          </div>
-          <p className="eyebrow mt-4">Pasos</p>
-          <ol className="mt-1 list-decimal space-y-1.5 pl-5">
+          <p className="mb-1 mt-5 font-semibold">Cómo se hace</p>
+          <ol className="list-decimal space-y-1.5 pl-5 text-sm">
             {open.steps.map((x, i) => (
               <li key={i}>{x}</li>
             ))}
           </ol>
-          {open.note && <p className="mt-3 rounded-2xl bg-sand p-3 text-sm">{open.note}</p>}
-          <div className="mt-5 flex gap-2">
-            <button
-              className="btn btn-soft flex-1"
-              onClick={async () => {
-                const inList = new Set(data.shopping.filter((x) => !x.done && x.foodId).map((x) => x.foodId));
-                const add = open.foods.filter((f) => !data.pantry[f] && !inList.has(f));
-                for (const f of add) {
-                  const id = newId();
-                  await s.put(`shopping/${id}`, { id, text: FOOD.get(f)!.name, foodId: f, done: false, createdAt: Date.now() });
-                }
-                toast(add.length ? `Agregado a compras: ${add.length}` : 'Ya tenés todo o está en la lista');
-              }}
-            >
-              <Icon name="cart" size={18} /> Lo que falta
-            </button>
-            <button
-              className="btn btn-primary flex-1"
-              onClick={() => {
-                const ids = open.foods;
-                setOpen(null);
-                onLog({ foodIds: ids });
-              }}
-            >
-              La comió hoy
-            </button>
-          </div>
+          {ate ? (
+            <>
+              <p className="mb-2 mt-5 text-sm font-medium">¿Cómo le fue?</p>
+              <Faces
+                small
+                onPick={async (v) => {
+                  await data.log(main(open), v);
+                  toast('Anotado');
+                  close();
+                }}
+              />
+            </>
+          ) : (
+            <div className="mt-6 flex gap-2">
+              {main(open).some((f) => !data.pantry[f]) && (
+                <button
+                  className="btn btn-soft flex-1"
+                  onClick={async () => {
+                    const n = await data.addToShopping(main(open).filter((f) => !data.pantry[f]));
+                    toast(n ? 'Agregado a compras' : 'Ya estaba en la lista');
+                  }}
+                >
+                  🛒 Lo que falta
+                </button>
+              )}
+              <button className="btn btn-primary flex-1" onClick={() => setAte(true)}>
+                La comió hoy
+              </button>
+            </div>
+          )}
         </Sheet>
       )}
     </>
@@ -623,116 +589,75 @@ function Shopping({ data }: { data: Data }) {
     await s.put(`shopping/${x.id}`, { ...x, done: !x.done });
     if (!x.done && x.foodId) await s.put(`pantry/${x.foodId}`, { have: true });
   };
+  const row = (x: Shop) => (
+    <button key={x.id} className={`flex min-h-12 w-full items-center gap-3 border-b border-line py-2 text-left last:border-0 ${x.done ? 'text-muted line-through' : ''}`} onClick={() => toggle(x)}>
+      <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-lg border ${x.done ? 'border-forest bg-forest text-on-forest' : 'border-line'}`}>{x.done && <Icon name="check" size={14} />}</span>
+      <span className="text-xl">{x.foodId ? emoji(FOOD.get(x.foodId)) : '🛒'}</span>
+      {x.text}
+    </button>
+  );
   return (
     <>
       <div className="mt-5 flex gap-2">
-        <input className="field flex-1" placeholder="Agregar a la lista" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
+        <input className="field flex-1" placeholder="Agregar algo" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
         <button className="btn btn-primary" onClick={add} aria-label="Agregar">
           <Icon name="plus" size={18} />
         </button>
       </div>
-      <div className="mt-4">
-        {pending.length ? (
-          <div className="card px-4">
-            {pending.map((x) => (
-              <button key={x.id} className="flex w-full items-center gap-3 border-b border-line py-3 text-left last:border-0" onClick={() => toggle(x)}>
-                <span className="h-6 w-6 shrink-0 rounded-lg border border-line bg-card" />
-                {x.text}
-              </button>
-            ))}
-          </div>
-        ) : (
-          <Empty icon="cart" title="La lista está vacía" text="Desde el plan o las recetas podés agregar lo que falta en casa." />
-        )}
-      </div>
+      {pending.length ? <div className="card mt-4 px-4">{pending.map(row)}</div> : <p className="py-10 text-center text-muted">🛒 La lista está vacía</p>}
       {done.length > 0 && (
-        <Section
-          title="Comprado"
-          action={
+        <>
+          <div className="mb-2 mt-6 flex items-center justify-between">
+            <p className="font-semibold">Comprado</p>
             <button
               className="text-sm text-forest"
               onClick={async () => {
                 for (const x of done) await s.remove(`shopping/${x.id}`);
               }}
             >
-              Vaciar
+              Borrar
             </button>
-          }
-        >
-          <div className="card px-4">
-            {done.map((x) => (
-              <button key={x.id} className="flex w-full items-center gap-3 border-b border-line py-3 text-left text-muted line-through last:border-0" onClick={() => toggle(x)}>
-                <span className="grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-forest text-on-forest">
-                  <Icon name="check" size={14} />
-                </span>
-                {x.text}
-              </button>
-            ))}
           </div>
-          <p className="mt-2 text-xs text-muted">Al tachar un alimento, queda marcado como "en casa".</p>
-        </Section>
+          <div className="card px-4">{done.map(row)}</div>
+        </>
       )}
     </>
   );
 }
 
 // ---------------------------------------------------------------------------
-function Guide() {
+function GuideSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
-    <>
-      <div className="card mt-5 p-5">
-        <h2 className="text-lg font-semibold">{INTRO_PLAN.title}</h2>
-        <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm">
-          {INTRO_PLAN.points.map((p, i) => (
-            <li key={i}>{p}</li>
-          ))}
-        </ul>
-      </div>
-      <div className="mt-3 space-y-2">
+    <Sheet open={open} onClose={onClose} title="Guía">
+      <ul className="list-disc space-y-1.5 pl-5 text-sm">
+        {INTRO_PLAN.points.map((p, i) => (
+          <li key={i}>{p}</li>
+        ))}
+      </ul>
+      <div className="mt-4 space-y-2">
         {FEEDING_GUIDES.map((g) => (
-          <details key={g.id} className="card p-4">
-            <summary className="min-h-11 cursor-pointer py-2 font-semibold">{g.title}</summary>
-            <p className="text-sm text-muted">{g.summary}</p>
-            <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm">
+          <details key={g.id} className="rounded-2xl border border-line px-4">
+            <summary className="min-h-12 cursor-pointer py-3 font-medium">{g.title}</summary>
+            <ul className="mb-3 list-disc space-y-1.5 pl-5 text-sm">
               {g.points.map((p, i) => (
                 <li key={i}>{p}</li>
               ))}
             </ul>
-            {g.sources.length > 0 && (
-              <p className="mt-3 text-xs text-muted">
-                Fuentes:{' '}
-                {g.sources.map((x, i) => (
-                  <span key={i}>
-                    {i > 0 && ' · '}
-                    {x.url.startsWith('https://') ? (
-                      <a href={x.url} target="_blank" rel="noreferrer" className="underline">
-                        {x.label}
-                      </a>
-                    ) : (
-                      x.label
-                    )}
-                  </span>
-                ))}
-              </p>
-            )}
           </details>
         ))}
       </div>
-      <Section title="Todas las fuentes">
-        <ul className="card space-y-1.5 p-4 text-xs">
-          {FOOD_SOURCES.map((x, i) => (
-            <li key={i}>
-              {x.url.startsWith('https://') ? (
-                <a href={x.url} target="_blank" rel="noreferrer" className="underline">
-                  {x.label}
-                </a>
-              ) : (
-                x.label
-              )}
-            </li>
-          ))}
-        </ul>
-      </Section>
-    </>
+      <p className="mt-4 text-xs text-muted">
+        Fuentes:{' '}
+        {FOOD_SOURCES.map((x, i) => (
+          <span key={i}>
+            {i > 0 && ' · '}
+            <a href={x.url} target="_blank" rel="noreferrer" className="underline">
+              {x.label}
+            </a>
+          </span>
+        ))}
+      </p>
+      <p className="mt-3 text-xs text-muted">Es orientación general. Ante dudas, el pediatra. Urgencias: 911.</p>
+    </Sheet>
   );
 }

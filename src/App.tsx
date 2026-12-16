@@ -4,6 +4,7 @@ import { Gate } from './Gate';
 import { Icon, Sheet, Toaster } from './components/ui';
 import { Health } from './screens/Health';
 import { Food } from './screens/Food';
+import { Review } from './screens/Review';
 import { QuickLog } from './screens/QuickLog';
 import { Onboarding } from './screens/Onboarding';
 import { Today } from './screens/Today';
@@ -15,9 +16,9 @@ import { Settings } from './screens/Settings';
 import { NightAssistant } from './screens/NightAssistant';
 import { minuteOfDay } from './lib/time';
 
-export type Route = 'hoy' | 'registro' | 'plan' | 'evolucion' | 'biblioteca' | 'ajustes' | 'noche' | 'comidas' | 'salud';
-const ROUTES: Route[] = ['hoy', 'registro', 'plan', 'evolucion', 'biblioteca', 'ajustes', 'noche', 'comidas', 'salud'];
-const MORE: Route[] = ['comidas', 'salud', 'biblioteca', 'ajustes', 'noche'];
+export type Route = 'hoy' | 'registro' | 'plan' | 'evolucion' | 'biblioteca' | 'ajustes' | 'noche' | 'comidas' | 'salud' | 'repaso';
+const ROUTES: Route[] = ['hoy', 'registro', 'plan', 'evolucion', 'biblioteca', 'ajustes', 'noche', 'comidas', 'salud', 'repaso'];
+const MORE: Route[] = ['comidas', 'salud', 'biblioteca', 'ajustes', 'noche', 'repaso'];
 const NAV: { r: Route; label: string; icon: string }[] = [
   { r: 'hoy', label: 'Hoy', icon: 'today' },
   { r: 'registro', label: 'Registro', icon: 'list' },
@@ -90,6 +91,7 @@ function Shell() {
         {route === 'noche' && <NightAssistant />}
         {route === 'comidas' && <Food />}
         {route === 'salud' && <Health />}
+        {route === 'repaso' && <Review />}
       </main>
 
       <nav className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-line bg-bg/95 backdrop-blur" aria-label="Navegación principal">
@@ -124,6 +126,7 @@ function Shell() {
             [
               ['comidas', 'Comidas', 'spoon', 'Lo que va probando, plan y recetas'],
               ['salud', 'Salud', 'heart', 'Consultas, vitaminas y remedios'],
+              ['repaso', 'Repaso semanal', 'chart', '¿Avanzar, repetir o pausar?'],
               ['biblioteca', 'Biblioteca', 'book', 'Artículos con fuentes'],
               ['noche', 'Asistente nocturno', 'moon', '¿Qué está pasando?'],
               ['ajustes', 'Familia y ajustes', 'gear', 'Personas, avisos, datos'],

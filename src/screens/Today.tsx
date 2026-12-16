@@ -11,7 +11,13 @@ import { Check, Icon, Section, useNow } from '../components/ui';
 import { go } from '../App';
 import type { SleepEvent } from '../lib/model';
 import { asText } from '../lib/model';
-import { Reminders } from '../components/Reminders';
+import { NowCard, type NowItem } from '../components/Reminders';
+import { useTodayDoses } from './Health';
+import { reviewDue, useReviews } from './Review';
+import { useCol } from '../lib/useCol';
+import { toast } from '../components/ui';
+import type { Appointment } from '../lib/health';
+import type { DayPlan } from '../lib/food';
 
 const SIGNS = ['Mirada perdida o desvía la vista', 'Se frota los ojos u orejas', 'Baja el ritmo o pierde interés en jugar', 'Más sensible o irritable', 'Bostezos (suelen aparecer tarde)'];
 
@@ -85,7 +91,7 @@ export function Today({ night, onQuick }: { night: boolean; onQuick: () => void 
         </div>
       </header>
 
-      <Reminders now={now} />
+      <Now now={now} />
 
       {/* Tarjeta principal */}
       <section className={`mt-5 rounded-[28px] p-5 ${state.tone}`}>
@@ -246,3 +252,43 @@ function Mini({ label, value }: { label: string; value: string }) {
     </div>
   );
 }
+
+/** Cosas para hacer ahora, además de los avisos de sueño */
+function Now({ now }: { now: number }) {
+  const s = useStore();
+  const doses = useTodayDoses();
+  const reviews = useReviews();
+  const plans = useCol<DayPlan & { id: string }>('mealPlan');
+  const feeding = useCol<{ id: string; started?: boolean; reminder?: string }>('feeding');
+  const appts = useCol<Appointment>('appointments');
+  const a = useActions();
+  const m = minuteOfDay(now);
+  const out: NowItem[] = [];
+  if (a.openWaking) out.push({ icon: 'moon', text: 'Se despertó. ¿Querés una guía para este momento?', action: { label: 'Abrir', run: () => go('noche') } });
+  for (const d of doses) {
+    const [h, mm] = d.time.split(':').map(Number);
+    if (!d.dose?.given && m >= h * 60 + mm)
+      out.push({
+        icon: 'drop',
+        text: `Falta dar ${d.med.name} (${d.med.dose}, ${d.time}).`,
+        action: {
+          label: 'Ya se dio',
+          run: async () => {
+            await s.put(`medDoses/${d.key}`, { given: true, at: Date.now(), by: s.me });
+            toast(`${d.med.name}: dado ✓`);
+          },
+        },
+      });
+  }
+  const fs = feeding.find((x) => x.id === 'settings');
+  const it = plans.find((p) => p.id === todayKey(now))?.items[0];
+  const [rh, rm] = (fs?.reminder || '12:30').split(':').map(Number);
+  if (fs?.started && it && !it.done && m >= rh * 60 + rm) out.push({ icon: 'spoon', text: `¿Ya comió? Hoy toca ${it.label.toLowerCase()}.`, action: { label: 'Anotar', run: () => go('comidas') } });
+  const soon = appts.filter((x) => !x.done && x.at > now && (todayKey(x.at) === todayKey(now) || todayKey(x.at) === addDays(todayKey(now), 1))).sort((x, y) => x.at - y.at)[0];
+  if (soon) out.push({ icon: 'heart', text: `${soon.title}: ${dayKeyLabel(soon.at, now)} a las ${hhmm(soon.at)}.`, action: { label: 'Ver', run: () => go('salud') } });
+  if (reviewDue(reviews, s.program?.startDate ?? (s.events.length ? todayKeyOf(Math.min(...s.events.map((e) => e.start))) : null), now))
+    out.push({ icon: 'chart', text: 'Toca el repaso semanal: 3 pasos para decidir cómo seguir.', action: { label: 'Hacer', run: () => go('repaso') } });
+  return <NowCard now={now} extra={out} />;
+}
+const todayKeyOf = (t: number) => todayKey(t);
+const dayKeyLabel = (t: number, now: number) => (todayKey(t) === todayKey(now) ? 'hoy' : 'mañana');

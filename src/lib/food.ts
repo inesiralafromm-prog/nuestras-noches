@@ -32,12 +32,15 @@ export function summarize(tries: FoodTry[]): Record<string, FoodSummary> {
   return out;
 }
 
-export type PlanItem = { slot: 'almuerzo' | 'cena'; label: string; foodIds: string[]; newFood?: string; recipeId?: string; done?: boolean };
+export type PlanItem = { slot: 'almuerzo' | 'cena'; label: string; foodIds: string[]; newFood?: string; recipeId?: string; done?: boolean; verdict?: Verdict; tryIds?: string[]; eventId?: string };
 export type DayPlan = { date: string; items: PlanItem[]; createdAt: number; why: string[] };
 
 // Rotación de grupos: cada día un grupo distinto, empezando por los que
 // aportan hierro. Dentro de cada grupo se respeta el orden de la lista.
 const GROUP_ORDER = ['carnes', 'verduras', 'frutas', 'cereales', 'legumbres', 'huevo', 'pescados', 'lacteos', 'frutos secos y semillas', 'grasas'];
+
+/** Variantes de otro alimento: no se proponen como 'nuevo' por separado. */
+const SAME_AS: Record<string, string> = { 'carne-picada': 'carne-vacuna' };
 
 /** Próximos alimentos nuevos sugeridos, en orden (intercalando grupos). */
 export function nextNewFoods(foods: Food[], sum: Record<string, FoodSummary>, months: number): Food[] {
@@ -46,7 +49,7 @@ export function nextNewFoods(foods: Food[], sum: Record<string, FoodSummary>, mo
   for (const f of foods) rank.set(f.id, (seen[f.group] = (seen[f.group] ?? -1) + 1));
   const g = (f: Food) => (GROUP_ORDER.indexOf(f.group) + GROUP_ORDER.length) % GROUP_ORDER.length;
   const score = (f: Food) => rank.get(f.id)! * GROUP_ORDER.length + g(f);
-  return foods.filter((f) => f.group !== 'grasas' && !sum[f.id] && f.fromMonths <= Math.max(6, months)).sort((a, b) => score(a) - score(b));
+  return foods.filter((f) => f.group !== 'grasas' && !SAME_AS[f.id] && !sum[f.id] && f.fromMonths <= Math.max(6, months)).sort((a, b) => score(a) - score(b));
 }
 
 /**
@@ -65,8 +68,10 @@ export function buildPlan(opts: {
   days: number;
   allergenGap: number;
   meals: 1 | 2;
+  exclude?: string[]; // alimentos que no hay en casa: no se proponen
 }): DayPlan[] {
-  const { foods, sum, months, start, days, allergenGap, meals } = opts;
+  const { sum, months, start, days, allergenGap, meals } = opts;
+  const foods = opts.foods.filter((f) => !opts.exclude?.includes(f.id));
   const byId = new Map(foods.map((f) => [f.id, f]));
   const queue = nextNewFoods(foods, sum, months);
   const known = foods.filter((f) => f.group !== 'grasas' && sum[f.id] && sum[f.id].state !== 'reacción');
@@ -94,9 +99,9 @@ export function buildPlan(opts: {
     }
     // acompañantes ya conocidos (incluye lo que se introdujo en días anteriores del plan)
     const pool = [...liked, ...introduced.filter((f) => !f.allergen)];
-    const iron = pick([...ironKnown, ...introduced.filter((f) => f.iron && !f.allergen)], d);
-    const side = pick(pool.filter((f) => f.id !== iron?.id && f.id !== nf?.id), d);
-    const again = d % 3 === 2 ? pick(retry, d) : undefined;
+    const iron = pick([...ironKnown, ...introduced.filter((f) => f.iron && !f.allergen)].filter((f) => f.group !== nf?.group && !SAME_AS[f.id]), d);
+    const side = pick(pool.filter((f) => f.id !== iron?.id && f.id !== nf?.id && f.group !== nf?.group && f.group !== iron?.group), d);
+    const again = d % 3 === 2 && !nf?.allergen ? pick(retry, d) : undefined;
     if (again) why.push(`Volvemos a ofrecer ${again.name}: muchas veces aceptan un alimento después de probarlo varias veces.`);
 
     const ids = [nf?.id, iron?.id, side?.id, again?.id].filter((x, i, a): x is string => !!x && a.indexOf(x) === i);
@@ -107,7 +112,7 @@ export function buildPlan(opts: {
         slot: 'almuerzo',
         newFood: nf?.id,
         foodIds: ids,
-        label: nf ? `Nuevo: ${nf.name}${ids.length > 1 ? ' + ' + ids.filter((x) => x !== nf!.id).map(name).join(' + ') : ''}` : ids.map(name).join(' + '),
+        label: nf ? `${nf.name} (nuevo)${ids.length > 1 ? ' con ' + ids.filter((x) => x !== nf!.id).map((x) => name(x).toLowerCase()).join(' y ') : ''}` : ids.map(name).join(' y '),
       });
     if (meals === 2) {
       const dinner = [pick(liked, d + 1)?.id, pick([...ironKnown, ...introduced.filter((f) => f.iron && !f.allergen)], d + 1)?.id].filter((x, i, a): x is string => !!x && a.indexOf(x) === i);

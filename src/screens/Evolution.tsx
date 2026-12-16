@@ -4,7 +4,8 @@ import { mean, rangeStats, type NightStats, type DayStats } from '../lib/sleep';
 import { addDays, clock, dayStart, dur, hours, monthKey, prevMonth, todayKey, dm } from '../lib/time';
 import { insights } from '../lib/insights';
 import { DayBar, HourScale, Legend } from '../components/Timeline';
-import { Empty, Section, useNow } from '../components/ui';
+import { Empty, Icon, Section, useNow } from '../components/ui';
+import { go } from '../App';
 
 const RANGES: { n: number | 'todo'; label: string }[] = [
   { n: 7, label: '7 días' },
@@ -50,6 +51,14 @@ export function Evolution() {
         <h1 className="font-serif text-[38px] leading-none text-forest">Evolución</h1>
         <p className="mt-2 text-sm text-muted">Promedios de {sel === 'todo' ? `todo lo registrado (${n} días)` : `los últimos ${n} días`}. Solo cuentan los días con registros: un día sin registrar no es un día sin sueño.</p>
       </header>
+      <button className="card mt-4 flex w-full items-center gap-3 p-4 text-left" onClick={() => go('repaso')}>
+        <span className="text-2xl">🧭</span>
+        <span className="flex-1">
+          <span className="block font-semibold">Repaso semanal</span>
+          <span className="block text-xs text-muted">Qué cambió y qué hacer la semana que viene</span>
+        </span>
+        <Icon name="right" size={18} className="text-muted" />
+      </button>
       <div className="scroll-x -mx-5 mt-4 flex gap-2 px-5">
         {RANGES.map((x) => (
           <button key={x.label} className="chip shrink-0 justify-center whitespace-nowrap" aria-pressed={sel === x.n} onClick={() => setSel(x.n)}>
