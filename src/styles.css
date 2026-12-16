@@ -175,6 +175,34 @@ textarea {
 .safe-top {
   padding-top: max(14px, env(safe-area-inset-top));
 }
+/* Franja fija detrás de la barra de estado del iPhone (app instalada):
+   evita que el contenido se vea encimado con la hora y la batería al deslizar. */
+.status-shield {
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: env(safe-area-inset-top);
+  background: var(--bg);
+  z-index: 45;
+  pointer-events: none;
+}
+/* Campos de fecha y hora en iOS: no desbordar la columna */
+input[type='date'].field,
+input[type='time'].field,
+input[type='datetime-local'].field {
+  -webkit-appearance: none;
+  appearance: none;
+  min-width: 0;
+  max-width: 100%;
+  display: block;
+  min-height: 48px;
+}
+input[type='date']::-webkit-date-and-time-value,
+input[type='time']::-webkit-date-and-time-value {
+  text-align: left;
+}
+input[type='checkbox'] {
+  flex-shrink: 0;
+}
 .safe-bottom {
   padding-bottom: max(10px, env(safe-area-inset-bottom));
 }
@@ -214,4 +242,9 @@ html.night .sheet {
 }
 .scroll-x::-webkit-scrollbar {
   display: none;
+}
+
+/* Hijos de grillas: permitir que se achiquen (si no, los campos de iOS desbordan) */
+.grid > * {
+  min-width: 0;
 }

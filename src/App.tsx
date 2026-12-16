@@ -73,6 +73,7 @@ function Shell() {
 
   return (
     <div className="mx-auto min-h-screen max-w-3xl pb-32">
+      <div className="status-shield" aria-hidden="true" />
       <Status />
       <main key={route} className="fade-in px-5">
         {route === 'hoy' && <Today night={night} onQuick={() => setQuick(true)} />}

@@ -258,7 +258,7 @@ export function Settings() {
           ) : (
             <>
               <p>
-                <strong>iPhone:</strong> abrí esta página en <em>Safari</em>, tocá <em>Compartir</em> (el cuadrado con la flecha) → <em>Agregar a pantalla de inicio</em> → <em>Agregar</em>. Después abrila desde el ícono: así funcionan las notificaciones.
+                <strong>iPhone:</strong> abrí esta página en <em>Safari</em>, tocá <em>Compartir</em> (el cuadrado con la flecha) → <em>Agregar a Inicio</em> (o <em>Agregar a pantalla de inicio</em>) → <em>Agregar</em>. Después abrila desde el ícono: así funcionan las notificaciones.
               </p>
               <p>
                 <strong>Android:</strong> en Chrome, menú ⋮ → <em>Instalar aplicación</em> (o <em>Agregar a pantalla principal</em>).

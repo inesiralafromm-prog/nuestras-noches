@@ -80,7 +80,7 @@ export function Sheet({ open, onClose, title, children, wide = false }: { open: 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label={title}>
       <button className="absolute inset-0 bg-black/35" aria-label="Cerrar" onClick={onClose} />
-      <div className={`sheet relative w-full ${wide ? 'sm:max-w-2xl' : 'sm:max-w-lg'} max-h-[92vh] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] bg-bg safe-bottom`}>
+      <div className={`sheet relative w-full ${wide ? 'sm:max-w-2xl' : 'sm:max-w-lg'} max-h-[calc(100dvh-env(safe-area-inset-top)-12px)] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] bg-bg safe-bottom`}>
         <div className="sticky top-0 z-10 flex items-center justify-between bg-bg/95 px-5 pt-4 pb-2 backdrop-blur">
           <h2 className="text-lg font-semibold">{title}</h2>
           <button className="grid h-11 w-11 place-items-center rounded-full text-muted" onClick={onClose} aria-label="Cerrar">
