@@ -224,21 +224,29 @@ async function tickFamily(familyId: string, now: number) {
   if (prog?.status === 'activo' && m >= 18 * 60 && m < 18 * 60 + 30 && !ctx.docs.get(`programDays/${prog.currentDay}`)?.done)
     n += await send(ctx, all, 'programa', { title: `Día ${prog.currentDay} del programa`, body: 'La actividad de hoy sigue pendiente. Si hoy no se pudo, no pasa nada.', tag: 'programa', url: APP_URL + '#plan' }, { key: `prog:${today}` });
 
-  // 6. Vitaminas y remedios a su hora (y un segundo aviso si no se marcó)
+  // 6. Vitaminas y remedios: a la hora y, si nadie lo marca, cada 15 min (hasta
+  //    4 veces más). Los del mismo horario van en un solo aviso. Es un horario que
+  //    eligió la familia, así que suena aunque sea horario de silencio.
+  const dueByTime = new Map<string, any[]>();
   for (const [p, med] of ctx.docs) {
     if (!p.startsWith('meds/') || !med?.active || !Array.isArray(med.times)) continue;
     if (med.startDate && med.startDate > today) continue;
     if (med.endDate && med.endDate < today) continue;
     for (const t of med.times as string[]) {
-      const tm = toMin(t);
-      if (!Number.isFinite(tm)) continue;
-      const doseId = `${today}__${med.id}__${t.replace(':', '')}`;
-      if (ctx.docs.get(`medDoses/${doseId}`)?.given) continue;
-      if (m >= tm && m < tm + 30)
-        n += await send(ctx, all, 'salud', { title: `${med.name} · ${med.dose}`, body: `Son las ${t}. ¿Ya se la dieron? Marcalo en Salud.`, tag: `med-${med.id}`, url: APP_URL + '#salud' }, { key: `med:${doseId}` });
-      else if (m >= tm + 90 && m < tm + 120)
-        n += await send(ctx, all, 'salud', { title: `¿${med.name} ya se dio?`, body: `Todavía no está marcada la toma de las ${t} (${med.dose}).`, tag: `med-${med.id}`, url: APP_URL + '#salud' }, { key: `med2:${doseId}` });
+      if (!Number.isFinite(toMin(t))) continue;
+      if (ctx.docs.get(`medDoses/${today}__${med.id}__${t.replace(':', '')}`)?.given) continue;
+      dueByTime.set(t, [...(dueByTime.get(t) || []), med]);
     }
+  }
+  for (const [t, ms] of dueByTime) {
+    const tm = toMin(t);
+    const k = Math.floor((m - tm) / 15);
+    if (m < tm || k > 4) continue;
+    const what = ms.map((x) => `${x.name} (${x.dose})`).join(' y ');
+    const msg = k === 0
+      ? { title: `💊 ${what}`, body: `Son las ${t}. Tocá para marcar que ya se dio.` }
+      : { title: `¿Ya se dio ${ms.map((x) => x.name).join(' y ')}?`, body: `Todavía no está marcada la toma de las ${t}: ${what}.${k === 4 ? ' Es el último aviso.' : ''}` };
+    n += await send(ctx, all, 'salud', { ...msg, tag: `med-${t}`, url: APP_URL + '#salud' }, { key: `med:${today}:${t}:${ms.map((x) => x.id).sort().join(',')}:${k}`, ignoreQuiet: true });
   }
 
   // 7. Consultas médicas: recordatorios elegidos (24 h, 2 h, 30 min antes)
