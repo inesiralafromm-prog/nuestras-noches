@@ -67,6 +67,10 @@ export type Store = {
   exportAll: () => Promise<any>;
   wipeAll: () => Promise<number>;
   importAll: (data: any) => Promise<number>;
+  // acceso genérico para secciones nuevas (comidas, salud)
+  db: DB | null;
+  put: (path: string, data: any) => Promise<void>;
+  remove: (path: string) => Promise<void>;
 };
 
 const Ctx = createContext<Store | null>(null);
@@ -313,7 +317,10 @@ export function StoreProvider({ children, backend }: { children: ReactNode; back
     const db = dbRef.current;
     if (!ready || !db || !me) return;
     return db.doc(`data/users/${me}/prefs`).onSnapshot((s) => {
-      if (s.exists) setPrefsState({ ...DEFAULT_PREFS, ...(s.data() as Prefs) });
+      if (s.exists) {
+        const d = s.data() as Prefs;
+        setPrefsState({ ...DEFAULT_PREFS, ...d, notify: { ...DEFAULT_PREFS.notify, ...(d.notify || {}) } });
+      }
     });
   }, [ready, me]);
 
@@ -380,6 +387,15 @@ export function StoreProvider({ children, backend }: { children: ReactNode; back
   const loadMonth = (m: string) => setMonths((ms) => (ms.includes(m) ? ms : [...ms, m].sort()));
 
   const store: Store = {
+    db: dbRef.current,
+    put: async (path, data) => {
+      if (readOnly) throw new Error('Solo lectura');
+      await write('set', path, data);
+    },
+    remove: async (path) => {
+      if (readOnly) throw new Error('Solo lectura');
+      await write('delete', path);
+    },
     status,
     stale,
     mock,

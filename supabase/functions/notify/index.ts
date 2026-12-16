@@ -61,7 +61,7 @@ const monthsOld = (birth: string, now: number) => {
 const wakeWindowLow = (months: number) => (months < 4 ? 60 : months < 5 ? 90 : months < 9 ? 120 : months < 13 ? 150 : months < 18 ? 180 : 240);
 
 type Prefs = { notify: Record<string, boolean>; quietFrom: string; quietTo: string };
-const DEFAULT_NOTIFY: Record<string, boolean> = { cansancio: true, rutina: true, abierto: true, programa: true, relevo: true, resumen: true, pareja: false };
+const DEFAULT_NOTIFY: Record<string, boolean> = { cansancio: true, rutina: true, abierto: true, programa: true, relevo: true, resumen: true, pareja: false, comidas: true, salud: true };
 
 type Ctx = {
   familyId: string;
@@ -75,7 +75,24 @@ type Ctx = {
 async function loadCtx(familyId: string, now: number): Promise<Ctx & { docs: Map<string, any> }> {
   const [{ data: mem }, { data: rows }] = await Promise.all([
     admin.from('members').select('user_id').eq('family_id', familyId),
-    admin.from('docs').select('path,data').eq('family_id', familyId).or('path.eq.family/profile,path.eq.program/state,path.like.data/users/%,path.like.shifts/%,path.like.programDays/%'),
+    admin
+      .from('docs')
+      .select('path,data')
+      .eq('family_id', familyId)
+      .or(
+        [
+          'path.eq.family/profile',
+          'path.eq.program/state',
+          'path.eq.feeding/settings',
+          `path.eq.mealPlan/${dayKey(now)}`,
+          'path.like.data/users/%',
+          'path.like.shifts/%',
+          'path.like.programDays/%',
+          'path.like.meds/%',
+          'path.like.appointments/%',
+          `path.like.medDoses/${dayKey(now)}__%`,
+        ].join(','),
+      ),
   ]);
   const docs = new Map<string, any>((rows || []).map((r) => [r.path, r.data]));
   const fam = docs.get('family/profile') || {};
@@ -206,6 +223,49 @@ async function tickFamily(familyId: string, now: number) {
   const prog = ctx.docs.get('program/state');
   if (prog?.status === 'activo' && m >= 18 * 60 && m < 18 * 60 + 30 && !ctx.docs.get(`programDays/${prog.currentDay}`)?.done)
     n += await send(ctx, all, 'programa', { title: `Día ${prog.currentDay} del programa`, body: 'La actividad de hoy sigue pendiente. Si hoy no se pudo, no pasa nada.', tag: 'programa', url: APP_URL + '#plan' }, { key: `prog:${today}` });
+
+  // 6. Vitaminas y remedios a su hora (y un segundo aviso si no se marcó)
+  for (const [p, med] of ctx.docs) {
+    if (!p.startsWith('meds/') || !med?.active || !Array.isArray(med.times)) continue;
+    if (med.startDate && med.startDate > today) continue;
+    if (med.endDate && med.endDate < today) continue;
+    for (const t of med.times as string[]) {
+      const tm = toMin(t);
+      if (!Number.isFinite(tm)) continue;
+      const doseId = `${today}__${med.id}__${t.replace(':', '')}`;
+      if (ctx.docs.get(`medDoses/${doseId}`)?.given) continue;
+      if (m >= tm && m < tm + 30)
+        n += await send(ctx, all, 'salud', { title: `${med.name} · ${med.dose}`, body: `Son las ${t}. ¿Ya se la dieron? Marcalo en Salud.`, tag: `med-${med.id}`, url: APP_URL + '#salud' }, { key: `med:${doseId}` });
+      else if (m >= tm + 90 && m < tm + 120)
+        n += await send(ctx, all, 'salud', { title: `¿${med.name} ya se dio?`, body: `Todavía no está marcada la toma de las ${t} (${med.dose}).`, tag: `med-${med.id}`, url: APP_URL + '#salud' }, { key: `med2:${doseId}` });
+    }
+  }
+
+  // 7. Consultas médicas: recordatorios elegidos (24 h, 2 h, 30 min antes)
+  for (const [p, a] of ctx.docs) {
+    if (!p.startsWith('appointments/') || a?.done || !a?.at) continue;
+    for (const r of (a.remind || []) as number[]) {
+      const t = a.at - r * MIN;
+      if (now >= t && now < t + 10 * MIN) {
+        const when = r >= 1440 ? `mañana a las ${hhmm(a.at)}` : `hoy a las ${hhmm(a.at)}`;
+        n += await send(ctx, all, 'salud', { title: a.title || 'Consulta médica', body: `${when.charAt(0).toUpperCase() + when.slice(1)}${a.place ? ` · ${a.place}` : ''}${a.questions ? '. Tenés preguntas anotadas.' : ''}`, tag: `appt-${a.id}`, url: APP_URL + '#salud' }, { key: `appt:${a.id}:${r}`, ignoreQuiet: r <= 120 });
+      }
+    }
+  }
+
+  // 8. Comidas: qué toca hoy y si ya comió
+  const fs = ctx.docs.get('feeding/settings');
+  if (fs?.started) {
+    const plan = ctx.docs.get(`mealPlan/${today}`);
+    const pending = (plan?.items || []).filter((x: any) => !x.done);
+    const lunch = toMin(fs.reminder || '12:30');
+    if (Number.isFinite(lunch) && m >= lunch && m < lunch + 30) {
+      const body = pending.length ? `Hoy toca: ${pending.map((x: any) => x.label).join(' · ')}. ¿Ya comió?` : '¿Ya comió hoy? Anotá qué probó y si le gustó.';
+      n += await send(ctx, all, 'comidas', { title: `La comida de ${ctx.baby}`, body, tag: 'comida', url: APP_URL + '#comidas' }, { key: `food:${today}` });
+    }
+    if (pending.length && m >= 19 * 60 && m < 19 * 60 + 30)
+      n += await send(ctx, all, 'comidas', { title: '¿Pudo comer lo de hoy?', body: `Quedó sin marcar: ${pending.map((x: any) => x.label).join(' · ')}. Si hoy no se pudo, no pasa nada.`, tag: 'comida', url: APP_URL + '#comidas' }, { key: `food2:${today}` });
+  }
 
   return n;
 }

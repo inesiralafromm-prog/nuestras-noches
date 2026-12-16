@@ -86,7 +86,8 @@ export const SETTLE_LEVEL: Record<string, number> = {
   'Se durmió sin ayuda adicional': 5,
 };
 
-export type Member = { nickname: string; role: 'mama' | 'papa' | 'otro'; joinedAt: number };
+export type Member = { nickname: string; role: 'mama' | 'papa' | 'ninera' | 'otro'; joinedAt: number };
+export const ROLE_LABEL: Record<Member['role'], string> = { mama: 'Mamá', papa: 'Papá', ninera: 'Niñera', otro: 'Cuidador/a' };
 
 export type Baseline = {
   wake: string; // "09:00"
@@ -177,7 +178,7 @@ export const DEFAULT_PREFS: Prefs = {
   nightTo: '07:00',
   read: {},
   favorites: {},
-  notify: { cansancio: true, rutina: true, abierto: true, programa: true, relevo: true, resumen: true, pareja: false },
+  notify: { cansancio: true, rutina: true, abierto: true, programa: true, relevo: true, resumen: true, pareja: false, comidas: true, salud: true },
   quietFrom: '22:00',
   quietTo: '07:00',
 };

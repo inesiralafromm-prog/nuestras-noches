@@ -1,37 +1,59 @@
 import { useEffect, useState } from 'react';
 import { useStore } from '../lib/store';
 import { mean, rangeStats, type NightStats, type DayStats } from '../lib/sleep';
-import { addDays, clock, dayStart, dur, hours, monthKey, todayKey, dm } from '../lib/time';
+import { addDays, clock, dayStart, dur, hours, monthKey, prevMonth, todayKey, dm } from '../lib/time';
 import { insights } from '../lib/insights';
 import { DayBar, HourScale, Legend } from '../components/Timeline';
 import { Empty, Section, useNow } from '../components/ui';
 
-const RANGES = [7, 14, 21, 30];
+const RANGES: { n: number | 'todo'; label: string }[] = [
+  { n: 7, label: '7 días' },
+  { n: 14, label: '14 días' },
+  { n: 30, label: '30 días' },
+  { n: 90, label: '3 meses' },
+  { n: 'todo', label: 'Todo' },
+];
 
 export function Evolution() {
   const s = useStore();
   const now = useNow(60_000);
-  const [n, setN] = useState(7);
+  const [sel, setSel] = useState<number | 'todo'>(7);
+  // "Todo": desde el nacimiento (o el primer registro, si es más reciente)
+  const first = s.events[0]?.start;
+  const fromKey = sel === 'todo' ? (first ? todayKey(first) : todayKey()) : addDays(todayKey(), -sel);
+  const n = sel === 'todo' ? Math.max(7, Math.round((dayStart(todayKey()) - dayStart(fromKey)) / 86_400_000) + 1) : sel;
   useEffect(() => {
-    s.loadMonth(monthKey(dayStart(addDays(todayKey(), -n))));
+    // carga todos los meses del período
+    const start = sel === 'todo' ? (s.family?.birth?.slice(0, 7) ?? monthKey(Date.now())) : monthKey(dayStart(addDays(todayKey(), -n)));
+    let m = monthKey(Date.now());
+    for (let i = 0; i < 36 && m >= start; i++) {
+      s.loadMonth(m);
+      m = prevMonth(m);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [n]);
+  }, [sel]);
   const r = rangeStats(s.events, n, now);
   const nm = (x: number, f: (v: number) => string) => (Number.isFinite(x) ? f(x) : '—');
   const ins = insights(s.events, now);
   const nights = r.nights;
   const maxTotal = Math.max(16 * 3600_000, ...r.series.map((d) => d.total));
+  // Las vistas día por día muestran como máximo los últimos 31 días; los
+  // promedios y la comparación por semana usan el período completo.
+  const LIM = 31;
+  const daily = r.series.slice(-LIM);
+  const dailyNights = nights.slice(-LIM);
+  const cut = r.series.length > LIM;
 
   return (
     <div>
       <header className="pt-4">
         <h1 className="font-serif text-[38px] leading-none text-forest">Evolución</h1>
-        <p className="mt-2 text-sm text-muted">Promedios de los últimos {n} días completos. Solo cuentan los días con registros: un día sin registrar no es un día sin sueño.</p>
+        <p className="mt-2 text-sm text-muted">Promedios de {sel === 'todo' ? `todo lo registrado (${n} días)` : `los últimos ${n} días`}. Solo cuentan los días con registros: un día sin registrar no es un día sin sueño.</p>
       </header>
-      <div className="mt-4 flex gap-2">
+      <div className="scroll-x -mx-5 mt-4 flex gap-2 px-5">
         {RANGES.map((x) => (
-          <button key={x} className="chip flex-1 justify-center" aria-pressed={n === x} onClick={() => setN(x)}>
-            {x} días
+          <button key={x.label} className="chip shrink-0 justify-center whitespace-nowrap" aria-pressed={sel === x.n} onClick={() => setSel(x.n)}>
+            {x.label}
           </button>
         ))}
       </div>
@@ -56,10 +78,12 @@ export function Evolution() {
             <Tile label="Hora de despertar" value={nm(r.avgWake, clock)} />
           </div>
 
+          {cut && <p className="mt-6 rounded-2xl bg-sand px-4 py-3 text-sm">Los gráficos día por día muestran los últimos {LIM} días. Los promedios de arriba y la comparación por semana usan todo el período.</p>}
+
           <Section title="Sueño de cada día">
             <div className="card p-4">
               <Bars
-                items={r.series.map((d) => ({ key: d.key, parts: d.logged ? [{ v: d.night, c: 'var(--night)' }, { v: d.day, c: 'var(--nap)' }] : [], label: d.logged ? hours(d.total) : 'sin datos' }))}
+                items={daily.map((d) => ({ key: d.key, parts: d.logged ? [{ v: d.night, c: 'var(--night)' }, { v: d.day, c: 'var(--nap)' }] : [], label: d.logged ? hours(d.total) : 'sin datos' }))}
                 max={maxTotal}
               />
               <div className="mt-3 flex gap-4 text-xs text-muted">
@@ -70,17 +94,17 @@ export function Evolution() {
           </Section>
 
           <Section title="Despertares por noche">
-            <NightBars nights={nights} keys={r.series.map((d) => d.key)} pick={(x) => x.wakings} fmt={(v) => String(v)} color="var(--wake)" />
+            <NightBars nights={dailyNights} keys={daily.map((d) => d.key)} pick={(x) => x.wakings} fmt={(v) => String(v)} color="var(--wake)" />
           </Section>
 
           <Section title="Tramo de sueño más largo">
-            <NightBars nights={nights} keys={r.series.map((d) => d.key)} pick={(x) => x.longest} fmt={(v) => dur(v)} color="var(--night)" />
+            <NightBars nights={dailyNights} keys={daily.map((d) => d.key)} pick={(x) => x.longest} fmt={(v) => dur(v)} color="var(--night)" />
           </Section>
 
           <Section title="Duración de las siestas">
             <div className="card p-4">
               <Bars
-                items={r.series.map((d: DayStats) => ({
+                items={daily.map((d: DayStats) => ({
                   key: d.key,
                   parts: d.napDurations.length ? [{ v: mean(d.napDurations), c: 'var(--nap)' }] : [],
                   label: d.napDurations.length ? `${d.napDurations.length} · ${dur(mean(d.napDurations))}` : '—',
@@ -96,7 +120,7 @@ export function Evolution() {
           <Section title="Mapa de horarios de sueño">
             <div className="card p-4">
               <div className="space-y-1.5">
-                {r.series.map((d) => (
+                {daily.map((d) => (
                   <div key={d.key} className="flex items-center gap-2">
                     <span className="w-11 shrink-0 text-right text-[11px] tabular-nums text-muted">{dm(dayStart(d.key) + 43_200_000)}</span>
                     <div className="flex-1">

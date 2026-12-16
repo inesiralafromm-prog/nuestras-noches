@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { StoreProvider, useStore } from './lib/store';
 import { Gate } from './Gate';
-import { Icon, Toaster } from './components/ui';
+import { Icon, Sheet, Toaster } from './components/ui';
+import { Health } from './screens/Health';
+import { Food } from './screens/Food';
 import { QuickLog } from './screens/QuickLog';
 import { Onboarding } from './screens/Onboarding';
 import { Today } from './screens/Today';
@@ -13,14 +15,15 @@ import { Settings } from './screens/Settings';
 import { NightAssistant } from './screens/NightAssistant';
 import { minuteOfDay } from './lib/time';
 
-export type Route = 'hoy' | 'registro' | 'plan' | 'evolucion' | 'biblioteca' | 'ajustes' | 'noche';
-const ROUTES: Route[] = ['hoy', 'registro', 'plan', 'evolucion', 'biblioteca', 'ajustes', 'noche'];
+export type Route = 'hoy' | 'registro' | 'plan' | 'evolucion' | 'biblioteca' | 'ajustes' | 'noche' | 'comidas' | 'salud';
+const ROUTES: Route[] = ['hoy', 'registro', 'plan', 'evolucion', 'biblioteca', 'ajustes', 'noche', 'comidas', 'salud'];
+const MORE: Route[] = ['comidas', 'salud', 'biblioteca', 'ajustes', 'noche'];
 const NAV: { r: Route; label: string; icon: string }[] = [
   { r: 'hoy', label: 'Hoy', icon: 'today' },
   { r: 'registro', label: 'Registro', icon: 'list' },
   { r: 'plan', label: 'Mi plan', icon: 'plan' },
   { r: 'evolucion', label: 'Evolución', icon: 'chart' },
-  { r: 'biblioteca', label: 'Biblioteca', icon: 'book' },
+  { r: 'biblioteca', label: 'Más', icon: 'grid' },
 ];
 
 const readHash = (): Route => {
@@ -48,6 +51,8 @@ function Shell() {
   const s = useStore();
   const [route, setRoute] = useState<Route>(readHash);
   const [quick, setQuick] = useState(false);
+  const [more, setMore] = useState(false);
+  useEffect(() => setMore(false), [route]);
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
@@ -83,6 +88,8 @@ function Shell() {
         {route === 'biblioteca' && <Library />}
         {route === 'ajustes' && <Settings />}
         {route === 'noche' && <NightAssistant />}
+        {route === 'comidas' && <Food />}
+        {route === 'salud' && <Health />}
       </main>
 
       <nav className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-line bg-bg/95 backdrop-blur" aria-label="Navegación principal">
@@ -90,8 +97,8 @@ function Shell() {
           {NAV.map((n, i) => (
             <button
               key={n.r}
-              onClick={() => go(n.r)}
-              className={`flex min-h-[54px] flex-col items-center justify-center gap-0.5 px-0.5 text-[10.5px] font-medium tracking-tight ${route === n.r ? 'text-forest' : 'text-muted'} ${i === 2 ? 'invisible' : ''}`}
+              onClick={() => (i === 4 ? setMore(true) : go(n.r))}
+              className={`flex min-h-[54px] flex-col items-center justify-center gap-0.5 px-0.5 text-[10.5px] font-medium tracking-tight ${(i === 4 ? MORE.includes(route) : route === n.r) ? 'text-forest' : 'text-muted'} ${i === 2 ? 'invisible' : ''}`}
               aria-current={route === n.r ? 'page' : undefined}
               tabIndex={i === 2 ? -1 : 0}
             >
@@ -111,6 +118,34 @@ function Shell() {
       </nav>
 
       <QuickLog open={quick} onClose={() => setQuick(false)} />
+      <Sheet open={more} onClose={() => setMore(false)} title="Más">
+        <div className="grid grid-cols-2 gap-3">
+          {(
+            [
+              ['comidas', 'Comidas', 'spoon', 'Lo que va probando, plan y recetas'],
+              ['salud', 'Salud', 'heart', 'Consultas, vitaminas y remedios'],
+              ['biblioteca', 'Biblioteca', 'book', 'Artículos con fuentes'],
+              ['noche', 'Asistente nocturno', 'moon', '¿Qué está pasando?'],
+              ['ajustes', 'Familia y ajustes', 'gear', 'Personas, avisos, datos'],
+            ] as const
+          ).map(([r, l, ic, sub]) => (
+            <button
+              key={r}
+              className={`card flex min-h-[104px] flex-col items-start justify-between p-4 text-left ${route === r ? 'ring-2 ring-sage' : ''}`}
+              onClick={() => {
+                setMore(false);
+                go(r);
+              }}
+            >
+              <Icon name={ic} />
+              <span>
+                <span className="block font-semibold leading-tight">{l}</span>
+                <span className="block text-xs text-muted">{sub}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      </Sheet>
       <Toaster />
     </div>
   );

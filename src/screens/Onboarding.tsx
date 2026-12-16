@@ -119,7 +119,8 @@ export function Onboarding() {
               [
                 ['mama', 'Mamá'],
                 ['papa', 'Papá'],
-                ['otro', 'Otra persona'],
+                ['ninera', 'Niñera'],
+                ['otro', 'Otra'],
               ] as const
             ).map(([v, l]) => (
               <button key={v} className="chip flex-1 justify-center" aria-pressed={role === v} onClick={() => setRole(v)}>

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useStore } from '../lib/store';
 import type { Family, Prefs } from '../lib/model';
-import { KIND_LABEL, asText } from '../lib/model';
+import { KIND_LABEL, ROLE_LABEL, asText } from '../lib/model';
 import { ageOf, hhmm, shortDate, todayKey, toLocalInput } from '../lib/time';
 import { Confirm, Icon, Section, toast } from '../components/ui';
 import { useSession } from '../lib/supabase';
@@ -84,7 +84,7 @@ export function Settings() {
               <span>
                 <span className="font-medium">{m.nickname}</span>
                 <span className="block text-xs text-muted">
-                  {m.role === 'mama' ? 'Mamá' : m.role === 'papa' ? 'Papá' : 'Cuidador/a'} · se sumó el {shortDate(m.joinedAt)}
+                  {ROLE_LABEL[m.role] || 'Cuidador/a'} · se sumó el {shortDate(m.joinedAt)}
                 </span>
               </span>
               {id === s.me && <span className="text-xs text-forest">Vos</span>}
@@ -228,7 +228,9 @@ export function Settings() {
                 ['rutina', 'Se acerca la hora de la rutina nocturna'],
                 ['relevo', 'Cambio de turno y relevos que te pasan'],
                 ['programa', 'Actividad del programa pendiente'],
-                ['pareja', 'Cuando la otra persona registra un despertar'],
+                ['pareja', 'Cuando otra persona registra un despertar'],
+                ['salud', 'Vitaminas y remedios a su hora, y consultas médicas'],
+                ['comidas', 'Comidas: qué toca probar hoy y si ya comió'],
               ] as const
             ).map(([k, l]) => (
               <label key={k} className="flex min-h-11 items-center justify-between gap-3">
@@ -361,7 +363,7 @@ function Invite({ open }: { open: boolean }) {
   const link = `${location.origin}${location.pathname}?codigo=${code}`;
   return (
     <details className="card mt-3 p-4 text-sm" open={open}>
-      <summary className="min-h-11 cursor-pointer py-2 font-semibold">Invitar a otra persona</summary>
+      <summary className="min-h-11 cursor-pointer py-2 font-semibold">Invitar a otra persona (papá, niñera…)</summary>
       <p className="mt-1">Código de invitación de la familia:</p>
       <p className="mt-1 select-all text-center font-mono text-2xl tracking-[0.25em] text-forest">{code}</p>
       <ol className="mt-3 list-decimal space-y-1.5 pl-5">
@@ -386,7 +388,7 @@ function Invite({ open }: { open: boolean }) {
       >
         <Icon name="copy" size={18} /> Compartir enlace de invitación
       </button>
-      <p className="mt-2 text-xs text-muted">Cualquier persona con este código puede entrar al espacio. Compartilo solo con quien cuida al bebé.</p>
+      <p className="mt-2 text-xs text-muted">Al entrar, cada persona elige su rol (mamá, papá, niñera…). Cualquiera con este código puede entrar al espacio: compartilo solo con quien cuida al bebé.</p>
     </details>
   );
 }
