@@ -1,0 +1,217 @@
+@import 'tailwindcss';
+
+/* Tokens semánticos: el modo nocturno solo cambia variables. */
+:root {
+  --bg: #f7f5ef;
+  --card: #fffcf7;
+  --ink: #292d29;
+  --muted: #6b6f68;
+  --line: #e8e3d9;
+  --sage: #a5b5a1;
+  --sage-soft: #e7ede4;
+  --forest: #33483d;
+  --on-forest: #fffcf7;
+  --lav: #dcd8e9;
+  --lav-ink: #4f4870;
+  --sand: #e8ded1;
+  --terra: #c88f79;
+  --terra-ink: #8a4f3a;
+  --terra-soft: #f4e4dc;
+  --danger: #a0412d;
+  --nap: #a5b5a1;
+  --night: #8c86b3;
+  --feed: #c88f79;
+  --wake: #d9a441;
+  color-scheme: light;
+}
+html.night {
+  --bg: #17150f;
+  --card: #221f18;
+  --ink: #e6dccb;
+  --muted: #a59b88;
+  --line: #36312a;
+  --sage: #7f9079;
+  --sage-soft: #2a3027;
+  --forest: #c9b99c;
+  --on-forest: #17150f;
+  --lav: #2e2b3a;
+  --lav-ink: #c9c3e6;
+  --sand: #2c271f;
+  --terra: #b57c66;
+  --terra-ink: #e0aa94;
+  --terra-soft: #33251f;
+  --danger: #e59a86;
+  --nap: #6f8069;
+  --night: #6f6a96;
+  --feed: #a36c58;
+  --wake: #b38a3b;
+  color-scheme: dark;
+}
+
+@theme {
+  --color-bg: var(--bg);
+  --color-card: var(--card);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-sage: var(--sage);
+  --color-sage-soft: var(--sage-soft);
+  --color-forest: var(--forest);
+  --color-on-forest: var(--on-forest);
+  --color-lav: var(--lav);
+  --color-lav-ink: var(--lav-ink);
+  --color-sand: var(--sand);
+  --color-terra: var(--terra);
+  --color-terra-ink: var(--terra-ink);
+  --color-terra-soft: var(--terra-soft);
+  --color-danger: var(--danger);
+  --font-sans: 'DM Sans', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-serif: 'Instrument Serif', ui-serif, Georgia, serif;
+}
+
+* {
+  box-sizing: border-box;
+  min-width: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+html,
+body {
+  background: var(--bg);
+  color: var(--ink);
+  margin: 0;
+}
+body {
+  font: 16px/1.55 var(--font-sans);
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+}
+html.night body {
+  transition: none;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+input,
+select,
+textarea {
+  font-size: 16px;
+}
+:focus-visible {
+  outline: 2px solid var(--terra);
+  outline-offset: 2px;
+  border-radius: 10px;
+}
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 22px;
+}
+.field {
+  width: 100%;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 12px 14px;
+  min-height: 48px;
+}
+.field:focus {
+  border-color: var(--sage);
+  outline: none;
+}
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 20px;
+  border-radius: 999px;
+  font-weight: 600;
+  transition: transform 0.12s ease, background 0.2s ease;
+}
+.btn:active {
+  transform: scale(0.98);
+}
+.btn-primary {
+  background: var(--forest);
+  color: var(--on-forest);
+}
+.btn-soft {
+  background: var(--sage-soft);
+  color: var(--forest);
+}
+.btn-ghost {
+  background: transparent;
+  border: 1px solid var(--line);
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  font-size: 14px;
+}
+.chip[aria-pressed='true'] {
+  background: var(--forest);
+  color: var(--on-forest);
+  border-color: var(--forest);
+}
+.eyebrow {
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.prose-nn p {
+  margin: 0 0 14px;
+}
+.safe-top {
+  padding-top: max(14px, env(safe-area-inset-top));
+}
+.safe-bottom {
+  padding-bottom: max(10px, env(safe-area-inset-bottom));
+}
+.fade-in {
+  animation: fade 0.25s ease both;
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+.sheet {
+  animation: up 0.22s ease both;
+}
+@keyframes up {
+  from {
+    transform: translateY(24px);
+    opacity: 0.6;
+  }
+}
+html.night .fade-in,
+html.night .sheet {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+.scroll-x {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.scroll-x::-webkit-scrollbar {
+  display: none;
+}
