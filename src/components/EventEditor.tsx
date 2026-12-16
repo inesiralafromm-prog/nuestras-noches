@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useStore } from '../lib/store';
-import { DURATION_KINDS, KIND_LABEL, MOOD_OPTIONS, SETTLE_OPTIONS, SIDE_OPTIONS, type Kind, type SleepEvent } from '../lib/model';
+import { ASLEEP_MOOD_OPTIONS, DURATION_KINDS, KIND_LABEL, LATENCY_OPTIONS, MOOD_OPTIONS, SETTLE_OPTIONS, SIDE_OPTIONS, type Kind, type SleepEvent } from '../lib/model';
 import { validateEvent } from '../lib/sleep';
 import { dur, fromLocalInput, hhmm, shortDate, toLocalInput } from '../lib/time';
 import { Chips, Confirm, Icon, Sheet, toast } from './ui';
@@ -45,7 +45,7 @@ export function EventEditor({ open, onClose, event, kind: initialKind, start: in
     setStart(toLocalInput(st));
     setOngoing(event ? event.end === null : !!initialOngoing);
     setEnd(toLocalInput(event?.end ?? (event ? now : Math.min(now, st + (k === 'nap' ? 40 : k === 'feed' ? 15 : 10) * 60_000))));
-    setF({ caregiver: event?.caregiver || s.me || undefined, settle: event?.settle, mood: event?.mood, side: event?.side, outcome: event?.outcome, to: event?.to, notes: event?.notes });
+    setF({ caregiver: event?.caregiver || s.me || undefined, settle: event?.settle, mood: event?.mood, latency: event?.latency, asleepMood: event?.asleepMood, side: event?.side, outcome: event?.outcome, to: event?.to, notes: event?.notes });
     setErr(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, event?.id]);
@@ -64,6 +64,8 @@ export function EventEditor({ open, onClose, event, kind: initialKind, start: in
       const clean = Object.fromEntries(Object.entries(f).map(([k, v]) => [k, Array.isArray(v) && v.length === 0 ? undefined : v]).filter(([, v]) => v !== undefined && v !== ''));
       if (Array.isArray(f.settle) && !f.settle.length && event?.settle) clean.settle = null;
       if (Array.isArray(f.mood) && !f.mood.length && event?.mood) clean.mood = null;
+      if (!f.latency && event?.latency) clean.latency = null;
+      if (!f.asleepMood && event?.asleepMood) clean.asleepMood = null;
       await s.saveEvent({ ...(event || {}), ...clean, kind, start: st, end: en }, event ? 'editó' : 'registró');
       toast(event ? 'Cambios guardados' : 'Registro guardado');
       onClose();
@@ -136,6 +138,18 @@ export function EventEditor({ open, onClose, event, kind: initialKind, start: in
           <p className="eyebrow mb-2">{kind === 'waking' ? 'Cómo volvió a dormirse' : 'Forma de conciliación'}</p>
           <p className="-mt-1 mb-2 text-xs text-muted">Podés marcar varias.</p>
           <Chips multi options={SETTLE_OPTIONS} value={f.settle} onChange={(v) => set('settle', v)} />
+        </div>
+      )}
+      {showSettle && kind !== 'settle' && (
+        <div className="mt-5">
+          <p className="eyebrow mb-2">Cuánto tardó en dormirse</p>
+          <Chips options={LATENCY_OPTIONS} value={f.latency} onChange={(v) => set('latency', v)} />
+        </div>
+      )}
+      {(kind === 'night' || kind === 'nap') && (
+        <div className="mt-5">
+          <p className="eyebrow mb-2">Cómo estaba al dormirse</p>
+          <Chips options={ASLEEP_MOOD_OPTIONS} value={f.asleepMood} onChange={(v) => set('asleepMood', v)} />
         </div>
       )}
       {kind === 'settle' && (

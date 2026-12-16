@@ -17,6 +17,7 @@ import { NightAssistant } from './screens/NightAssistant';
 import { minuteOfDay } from './lib/time';
 import { useSession } from './lib/supabase';
 import { syncPush } from './lib/push';
+import { SleepQuestions } from './components/SleepQuestions';
 
 export type Route = 'hoy' | 'registro' | 'plan' | 'evolucion' | 'biblioteca' | 'ajustes' | 'noche' | 'comidas' | 'salud' | 'repaso';
 const ROUTES: Route[] = ['hoy', 'registro', 'plan', 'evolucion', 'biblioteca', 'ajustes', 'noche', 'comidas', 'salud', 'repaso'];
@@ -100,6 +101,7 @@ function Shell() {
         {route === 'repaso' && <Review />}
       </main>
 
+      <SleepQuestions />
       <nav className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-line bg-bg/95 backdrop-blur" aria-label="Navegación principal">
         <div className="relative mx-auto grid max-w-3xl grid-cols-5 px-2 pt-1.5">
           {NAV.map((n, i) => (

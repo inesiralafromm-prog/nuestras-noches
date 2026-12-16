@@ -23,6 +23,8 @@ export type SleepEvent = {
   caregiver?: string; // id de quien acompañó
   settle?: string | string[]; // formas de conciliación (una o varias)
   mood?: string | string[]; // estado al despertar / del bebé (uno o varios)
+  latency?: string; // cuánto tardó en dormirse
+  asleepMood?: string; // cómo estaba al dormirse
   side?: string; // lactancia: izquierdo / derecho / ambos
   outcome?: string; // intento de conciliación: se durmió / no
   to?: string; // relevo: quién toma el turno
@@ -70,6 +72,9 @@ export const MOOD_OPTIONS = [
   'Con señales de hambre',
   'Con señales de cansancio',
 ];
+
+export const LATENCY_OPTIONS = ['Menos de 10 min', '10 a 20 min', '20 a 40 min', 'Más de 40 min'];
+export const ASLEEP_MOOD_OPTIONS = ['Tranquila', 'Inquieta', 'Llorando'];
 
 export const SIDE_OPTIONS = ['Izquierdo', 'Derecho', 'Ambos'];
 

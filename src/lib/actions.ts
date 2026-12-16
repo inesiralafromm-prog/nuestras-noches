@@ -5,6 +5,10 @@ import type { Kind, SleepEvent } from './model';
 import { toast } from '../components/ui';
 import { hhmm } from './time';
 
+export type AskKind = 'nap' | 'night' | 'back';
+/** Pide a la hoja de preguntas que se abra para este registro */
+export const askSleep = (id: string, kind: AskKind) => window.dispatchEvent(new CustomEvent('nn-ask-sleep', { detail: { id, kind } }));
+
 export function useActions() {
   const s = useStore();
   const evs = s.events;
@@ -18,12 +22,14 @@ export function useActions() {
     return true;
   };
 
-  const run = async (p: Promise<unknown>, ok: string) => {
+  const run = async <T,>(p: Promise<T>, ok: string): Promise<T | undefined> => {
     try {
-      await p;
+      const r = await p;
       toast(ok);
+      return r;
     } catch (e: any) {
       toast(e?.message || 'No se pudo guardar.');
+      return undefined;
     }
   };
 
@@ -40,7 +46,8 @@ export function useActions() {
       }
       const err = validateEvent({ kind, start: at, end: null }, evs);
       if (err) return toast(err);
-      await run(s.saveEvent({ kind, start: at, end: null }), kind === 'nap' ? 'Siesta iniciada' : 'Buenas noches. Sueño nocturno iniciado');
+      const ev = await run(s.saveEvent({ kind, start: at, end: null }), kind === 'nap' ? 'Siesta iniciada' : 'Buenas noches. Sueño nocturno iniciado');
+      if (ev) askSleep(ev.id, kind);
     },
     async finishSleep(extra: Partial<SleepEvent> = {}, at = Date.now()) {
       if (!guard()) return;
@@ -67,7 +74,8 @@ export function useActions() {
       if (!guard()) return;
       const w = openWaking(evs);
       if (!w) return;
-      await run(s.saveEvent({ ...w, ...extra, end: Math.max(at, w.start + 60_000) }, 'volvió a dormirse'), 'Volvió a dormirse');
+      const ev = await run(s.saveEvent({ ...w, ...extra, end: Math.max(at, w.start + 60_000) }, 'volvió a dormirse'), 'Volvió a dormirse');
+      if (ev && !extra.settle) askSleep(ev.id, 'back');
     },
     async startFeed(extra: Partial<SleepEvent> = {}, at = Date.now()) {
       if (!guard()) return;
