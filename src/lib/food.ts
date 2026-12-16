@@ -32,7 +32,7 @@ export function summarize(tries: FoodTry[]): Record<string, FoodSummary> {
   return out;
 }
 
-export type PlanItem = { slot: 'almuerzo' | 'cena'; label: string; foodIds: string[]; newFood?: string; recipeId?: string; done?: boolean; verdict?: Verdict; tryIds?: string[]; eventId?: string };
+export type PlanItem = { slot: 'almuerzo' | 'cena'; label: string; foodIds: string[]; newFood?: string; recipeId?: string; done?: boolean; verdict?: Verdict; tryIds?: string[]; eventId?: string; mealId?: string };
 export type DayPlan = { date: string; items: PlanItem[]; createdAt: number; why: string[] };
 
 // Rotación de grupos: cada día un grupo distinto, empezando por los que
@@ -69,9 +69,10 @@ export function buildPlan(opts: {
   allergenGap: number;
   meals: 1 | 2;
   exclude?: string[]; // alimentos que no hay en casa: no se proponen
+  have?: Set<string>; // si está, solo se usa lo que hay en casa
 }): DayPlan[] {
   const { sum, months, start, days, allergenGap, meals } = opts;
-  const foods = opts.foods.filter((f) => !opts.exclude?.includes(f.id));
+  const foods = opts.foods.filter((f) => !opts.exclude?.includes(f.id) && (!opts.have || opts.have.has(f.id) || opts.have.has(SAME_AS[f.id] || '')));
   const byId = new Map(foods.map((f) => [f.id, f]));
   const queue = nextNewFoods(foods, sum, months);
   const known = foods.filter((f) => f.group !== 'grasas' && sum[f.id] && sum[f.id].state !== 'reacción');
@@ -130,4 +131,33 @@ export function recipesFor(recipes: Recipe[], sum: Record<string, FoodSummary>, 
     .filter((r) => r.fromMonths <= Math.max(6, months))
     .map((r) => ({ r, missing: r.foods.filter((f) => !sum[f] && !skip.has(f)) }))
     .sort((a, b) => a.missing.length - b.missing.length);
+}
+
+/** Alimentos de un plan que no están en casa (para la lista de compras). */
+export function missingFor(plan: DayPlan[], have: Record<string, boolean>): string[] {
+  const out: string[] = [];
+  for (const d of plan) for (const it of d.items) for (const id of it.foodIds) if (!have[id] && !out.includes(id)) out.push(id);
+  return out;
+}
+/** Alimentos nuevos de un plan, en orden. */
+export const newFoodsOf = (plan: DayPlan[]) => plan.map((d) => d.items[0]?.newFood).filter((x): x is string => !!x);
+
+// --- Registro de comidas (qué comió, a qué hora y en qué comida) -------------
+export type MealType = 'desayuno' | 'almuerzo' | 'merienda' | 'cena' | 'colación';
+export const MEAL_TYPES: { v: MealType; label: string; icon: string }[] = [
+  { v: 'desayuno', label: 'Desayuno', icon: '🌅' },
+  { v: 'almuerzo', label: 'Almuerzo', icon: '☀️' },
+  { v: 'merienda', label: 'Merienda', icon: '🍪' },
+  { v: 'cena', label: 'Cena', icon: '🌙' },
+  { v: 'colación', label: 'Colación', icon: '🍎' },
+];
+export type MealLog = { id: string; at: number; meal: MealType; foodIds: string[]; other?: string; verdict?: Verdict; notes?: string; tryIds: string[]; eventId?: string; by: string };
+
+/** Comida más probable según la hora (minutos desde medianoche). */
+export function mealFor(min: number): MealType {
+  if (min >= 5 * 60 && min < 10 * 60 + 30) return 'desayuno';
+  if (min >= 10 * 60 + 30 && min < 14 * 60 + 30) return 'almuerzo';
+  if (min >= 14 * 60 + 30 && min < 18 * 60 + 30) return 'merienda';
+  if (min >= 18 * 60 + 30 && min < 22 * 60) return 'cena';
+  return 'colación';
 }

@@ -21,3 +21,20 @@ describe('repaso semanal', () => {
     expect(suggest(W(), W(), { tolerance: 'calma', health: 'bien', family: 'bien' }, 1).decision).toBe('avanzar');
   });
 });
+
+import { options as reviewOptions } from '../src/lib/review';
+describe('opciones del repaso', () => {
+  const wk = (n: number) => ({ daysWithData: n } as any);
+  it('sin desafío cuando está enfermo', () => {
+    const sug = { decision: 'pausar' as const, title: 'P', reasons: [], next: [] };
+    const o = reviewOptions(sug, { health: 'enfermo' }, wk(7), wk(7), 2, 10);
+    expect(o.list).toHaveLength(1);
+  });
+  it('avanzar: a su ritmo + desafío sugerido', () => {
+    const sug = { decision: 'avanzar' as const, title: 'Avanzar', reasons: [], next: ['x'] };
+    const o = reviewOptions(sug, { health: 'bien', tolerance: 'calma', family: 'bien' } as any, wk(7), wk(7), 2, 10);
+    expect(o.list.map((x) => x.key)).toEqual(['suave', 'desafio']);
+    expect(o.recommended).toBe('desafio');
+    expect(o.nextWeek.title).toMatch(/Consolidar/);
+  });
+});

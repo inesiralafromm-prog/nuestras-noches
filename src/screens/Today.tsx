@@ -99,16 +99,16 @@ export function Today({ night, onQuick }: { night: boolean; onQuick: () => void 
         <p className="mt-0.5 text-[26px] font-semibold leading-tight tracking-tight">{state.title}</p>
         {state.since !== null && (
           <p className="mt-1 text-lg tabular-nums">
-            hace {dur(now - state.since)} <span className="text-sm opacity-70">· desde las {hhmm(state.since)}</span>
+            hace {dur(now - state.since)} <span className="text-sm opacity-80">· desde las {hhmm(state.since)}</span>
           </p>
         )}
         <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
           <div>
-            <p className="opacity-70">Último despertar</p>
+            <p className="opacity-80">Último despertar</p>
             <p className="font-medium">{lastWake ? `${hhmm(lastWake.at)}${lastWake.mood ? ` · ${lastWake.mood.toLowerCase()}` : ''}` : '—'}</p>
           </div>
           <div>
-            <p className="opacity-70">Última siesta</p>
+            <p className="opacity-80">Última siesta</p>
             <p className="font-medium">{lastNap ? `${hhmm(lastNap.start)} · ${dur((lastNap.end as number) - lastNap.start)}` : '—'}</p>
           </div>
         </div>
@@ -288,6 +288,11 @@ function Now({ now }: { now: number }) {
   if (soon) out.push({ icon: 'heart', text: `${soon.title}: ${dayKeyLabel(soon.at, now)} a las ${hhmm(soon.at)}.`, action: { label: 'Ver', run: () => go('salud') } });
   if (reviewDue(reviews, s.program?.startDate ?? (s.events.length ? todayKeyOf(Math.min(...s.events.map((e) => e.start))) : null), now))
     out.push({ icon: 'chart', text: 'Toca el repaso semanal: 3 pasos para decidir cómo seguir.', action: { label: 'Hacer', run: () => go('repaso') } });
+  else {
+    const r = reviews[0];
+    if (r?.plan && r.decision !== 'pausar' && now - r.at < 7 * 86_400_000)
+      out.push({ icon: 'plan', text: `${r.chosen === 'desafio' ? '🌱 Su desafío' : 'Esta semana intentan'}: ${r.plan.title.toLowerCase()}.`, action: { label: 'Ver', run: () => go('repaso') } });
+  }
   return <NowCard now={now} extra={out} />;
 }
 const todayKeyOf = (t: number) => todayKey(t);

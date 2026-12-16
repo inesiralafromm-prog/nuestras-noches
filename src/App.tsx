@@ -108,7 +108,7 @@ function Shell() {
             <button
               key={n.r}
               onClick={() => (i === 4 ? setMore(true) : go(n.r))}
-              className={`flex min-h-[54px] flex-col items-center justify-center gap-0.5 px-0.5 text-[10.5px] font-medium tracking-tight ${(i === 4 ? MORE.includes(route) : route === n.r) ? 'text-forest' : 'text-muted'} ${i === 2 ? 'invisible' : ''}`}
+              className={`flex min-h-[54px] flex-col items-center justify-center gap-0.5 px-0.5 text-[13px] font-medium tracking-tight ${(i === 4 ? MORE.includes(route) : route === n.r) ? 'text-forest' : 'text-muted'} ${i === 2 ? 'invisible' : ''}`}
               aria-current={route === n.r ? 'page' : undefined}
               tabIndex={i === 2 ? -1 : 0}
             >
@@ -120,7 +120,7 @@ function Shell() {
             <button onClick={() => setQuick(true)} className="grid h-16 w-16 place-items-center rounded-full bg-forest text-on-forest shadow-[0_8px_24px_-8px_rgba(51,72,61,.6)]" aria-label="Registrar un evento">
               <Icon name="plus" size={28} />
             </button>
-            <button onClick={() => go('plan')} className={`mt-0.5 text-[10.5px] font-medium tracking-tight ${route === 'plan' ? 'text-forest' : 'text-muted'}`}>
+            <button onClick={() => go('plan')} className={`mt-0.5 text-[13px] font-medium tracking-tight ${route === 'plan' ? 'text-forest' : 'text-muted'}`}>
               Mi plan
             </button>
           </div>

@@ -30,3 +30,14 @@ describe('comidas', () => {
     expect(news).not.toContain('zapallo');
   });
 });
+
+import { buildPlan as bp2, newFoodsOf } from '../src/lib/food';
+import { FOODS as F2, RECIPES as R2 } from '../src/content/foods';
+describe('plan con lo que hay en casa', () => {
+  it('solo usa alimentos marcados', () => {
+    const have = new Set(['zapallo', 'banana']);
+    const ps = bp2({ foods: F2, recipes: R2, sum: {}, months: 6, start: '2026-12-17', days: 7, allergenGap: 3, meals: 1, have });
+    for (const d of ps) for (const it of d.items) for (const id of it.foodIds) expect(have.has(id)).toBe(true);
+    expect(newFoodsOf(ps).length).toBeLessThanOrEqual(2);
+  });
+});

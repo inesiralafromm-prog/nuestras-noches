@@ -88,12 +88,15 @@ body {
 html.night body {
   transition: none;
 }
-button,
-input,
-select,
-textarea {
-  font: inherit;
-  color: inherit;
+/* En la capa base: así los colores y tamaños de Tailwind (text-…) ganan en botones */
+@layer base {
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+    color: inherit;
+  }
 }
 input,
 select,

@@ -28,7 +28,7 @@ export function QuickLog({ open, onClose }: { open: boolean; onClose: () => void
       <Icon name={icon} />
       <span>
         <span className="block font-semibold leading-tight">{label}</span>
-        {sub && <span className="block text-xs opacity-75">{sub}</span>}
+        {sub && <span className="block text-xs opacity-90">{sub}</span>}
       </span>
     </button>
   );

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useStore } from '../lib/store';
 import { useCol } from '../lib/useCol';
-import { FAMILY_OPTS, HEALTH_OPTS, TOLERANCE_OPTS, compare, reviewKey, suggest, weeks, type Answers, type Decision, type Review as ReviewT, type Trend } from '../lib/review';
+import { FAMILY_OPTS, HEALTH_OPTS, TOLERANCE_OPTS, compare, options, reviewKey, suggest, weeks, type Option, type Answers, type Decision, type Review as ReviewT, type Trend } from '../lib/review';
 import { PROGRAM } from '../content/program';
 import { dayStart, shortDate, todayKey } from '../lib/time';
 import { Icon, toast } from '../components/ui';
@@ -42,20 +42,39 @@ export function Review() {
   const prog = s.program;
   const pday = prog?.status === 'activo' || prog?.status === 'pausado' ? PROGRAM.find((d) => d.day === prog.currentDay) : undefined;
   const sug = suggest(cur, prev, a, pday?.stage ?? null, pday?.day);
-  const [choice, setChoice] = useState<Decision | null>(null);
+  const opts = options(sug, a, cur, prev, pday?.stage ?? null, pday?.day);
+  const [pick, setPick] = useState<Option['key'] | 'pausar' | null>(null);
+  const chosenKey = pick ?? opts.recommended;
+  const chosen: Option =
+    chosenKey === 'pausar'
+      ? { key: 'suave', decision: 'pausar', title: 'Pausar esta semana', steps: ['Esta semana no suman cambios. Sigan registrando si pueden, sin presión.'] }
+      : opts.list.find((o) => o.key === chosenKey) || opts.list[0];
   const done = reviews.find((r) => r.to === cur.to);
   const ready = a.health && a.tolerance && a.family;
 
   const save = async () => {
-    const decision = choice || sug.decision;
-    const r: ReviewT = { id: cur.to, from: cur.from, to: cur.to, answers: a, suggestion: sug.decision, decision, at: Date.now(), by: s.me || '', summary: rows.map((x) => `${x.label}: ${x.prev} → ${x.cur}`) };
+    const decision = chosen.decision;
+    const r: ReviewT = {
+      id: cur.to,
+      from: cur.from,
+      to: cur.to,
+      answers: a,
+      suggestion: sug.decision,
+      decision,
+      at: Date.now(),
+      by: s.me || '',
+      summary: rows.map((x) => `${x.label}: ${x.prev} → ${x.cur}`),
+      chosen: chosenKey === 'pausar' ? 'suave' : chosen.key,
+      plan: { title: chosen.title, steps: chosen.steps },
+      nextWeek: opts.nextWeek,
+    };
     await s.put(`reviews/${cur.to}`, r);
     if (decision === 'pausar' && prog && prog.status === 'activo') await s.setProgram({ ...prog, status: 'pausado', pauseReason: sug.reasons[0], log: [...(prog.log || []), { at: Date.now(), by: s.me || '', what: 'pausó en el repaso semanal' }].slice(-60) });
     if (decision !== 'pausar' && prog?.status === 'pausado') await s.setProgram({ ...prog, status: 'activo', log: [...(prog.log || []), { at: Date.now(), by: s.me || '', what: 'retomó en el repaso semanal' }].slice(-60) });
-    toast('Repaso guardado');
+    toast(chosen.key === 'desafio' ? '¡Desafío aceptado! Va a aparecer en Hoy.' : 'Listo. Va a aparecer en Hoy.');
     setStep(1);
     setA({});
-    setChoice(null);
+    setPick(null);
   };
 
   return (
@@ -69,7 +88,14 @@ export function Review() {
 
       {done && step === 1 && (
         <div className="mt-4 rounded-2xl bg-sage-soft p-4 text-sm">
-          ✓ Ya hicieron el repaso de esta semana: decidieron <strong>{DECISION[done.decision].label.toLowerCase()}</strong>. Pueden hacerlo de nuevo si cambió algo.
+          ✓ Ya hicieron el repaso de esta semana. {done.plan ? <>Eligieron: <strong>{done.plan.title}</strong>.</> : <>Decidieron <strong>{DECISION[done.decision].label.toLowerCase()}</strong>.</>} Pueden hacerlo de nuevo si cambió algo.
+          {done.plan && (
+            <ul className="mt-2 list-disc space-y-1 pl-5">
+              {done.plan.steps.map((x, i) => (
+                <li key={i}>{x}</li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
 
@@ -120,41 +146,53 @@ export function Review() {
 
       {step === 3 && (
         <>
-          <p className="mt-6 font-semibold">3. Qué hacer la próxima semana</p>
-          <div className="card mt-3 p-5">
-            <p className="text-3xl">{DECISION[sug.decision].face}</p>
-            <p className="mt-2 text-xl font-semibold leading-snug">{sug.title}</p>
-            <ul className="mt-3 space-y-1.5 text-sm">
-              {sug.reasons.map((x, i) => (
-                <li key={i}>{x}</li>
-              ))}
-            </ul>
-            <p className="mt-4 text-sm font-medium">Próximos pasos</p>
-            <ul className="mt-1 list-disc space-y-1 pl-5 text-sm">
-              {sug.next.map((x, i) => (
-                <li key={i}>{x}</li>
-              ))}
-            </ul>
-            {pday && <p className="mt-4 rounded-2xl bg-sand p-3 text-xs">Del curso, día {pday.day}: {pday.advance}</p>}
-          </div>
-          <p className="mb-2 mt-5 text-sm font-medium">¿Qué deciden?</p>
-          <div className="grid grid-cols-3 gap-2">
-            {(Object.keys(DECISION) as Decision[]).map((d) => (
-              <button key={d} className={`flex min-h-[76px] flex-col items-center justify-center rounded-2xl border text-[13px] font-medium ${(choice || sug.decision) === d ? 'border-forest bg-sage-soft' : 'border-line bg-card'}`} onClick={() => setChoice(d)}>
-                <span className="text-xl">{DECISION[d].face}</span>
-                {DECISION[d].label}
-              </button>
+          <p className="mt-6 font-semibold">3. ¿Qué intentan esta semana?</p>
+          <ul className="mt-2 space-y-1 text-sm text-muted">
+            {sug.reasons.map((x, i) => (
+              <li key={i}>{x}</li>
             ))}
+          </ul>
+          <div className="mt-4 space-y-3">
+            {opts.list.map((o) => {
+              const on = chosenKey === o.key;
+              return (
+                <button key={o.key} className={`w-full rounded-[22px] border-2 p-4 text-left ${on ? 'border-forest bg-sage-soft' : 'border-line bg-card'}`} onClick={() => setPick(o.key)}>
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-medium text-muted">{o.key === 'desafio' ? '🌱 Un desafío' : opts.list.length > 1 ? '🌿 A su ritmo' : '🌿 Para esta semana'}</span>
+                    {opts.recommended === o.key && opts.list.length > 1 && <span className="rounded-full bg-forest px-2 py-0.5 text-xs font-semibold text-on-forest">Sugerida</span>}
+                  </span>
+                  <span className="mt-1 block text-lg font-semibold leading-snug">{o.title}</span>
+                  <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
+                    {o.steps.map((x, i) => (
+                      <li key={i}>{x}</li>
+                    ))}
+                  </ul>
+                </button>
+              );
+            })}
           </div>
-          <p className="mt-2 text-xs text-muted">La sugerencia es una ayuda: deciden ustedes.</p>
+          {pday && <p className="mt-3 rounded-2xl bg-sand p-3 text-sm">Del curso, día {pday.day}: {pday.advance}</p>}
+
+          <div className="card mt-4 p-4">
+            <p className="text-sm font-medium text-muted">Para la semana que viene te propongo</p>
+            <p className="mt-1 font-semibold">{opts.nextWeek.title}</p>
+            <p className="mt-1 text-sm">{opts.nextWeek.steps[0]}</p>
+            <p className="mt-2 text-xs text-muted">Es una idea: en el próximo repaso eligen de nuevo.</p>
+          </div>
+
           <div className="mt-5 flex gap-2">
             <button className="btn btn-ghost" onClick={() => setStep(2)}>
               Atrás
             </button>
             <button className="btn btn-primary flex-1" onClick={save}>
-              Guardar
+              {chosenKey === 'desafio' ? 'Acepto el desafío' : 'Voy a intentar esto'}
             </button>
           </div>
+          {sug.decision !== 'pausar' && (
+            <button className="mt-4 w-full text-center text-sm text-muted underline" aria-pressed={chosenKey === 'pausar'} onClick={() => setPick(chosenKey === 'pausar' ? null : 'pausar')}>
+              {chosenKey === 'pausar' ? '✓ Esta semana pausamos (tocá para deshacer)' : 'Esta semana no podemos: pausar'}
+            </button>
+          )}
         </>
       )}
 
@@ -167,6 +205,7 @@ export function Review() {
                 <span className="text-xl">{DECISION[r.decision].face}</span>
                 <span className="flex-1">
                   {fmt(r.from)} – {fmt(r.to)}
+                  {r.plan ? <span className="block text-xs text-muted">{r.chosen === 'desafio' ? '🌱 ' : ''}{r.plan.title}</span> : null}
                   {r.answers.worked ? <span className="block text-xs text-muted">Funcionó: {r.answers.worked}</span> : null}
                 </span>
                 <span>{DECISION[r.decision].label}</span>

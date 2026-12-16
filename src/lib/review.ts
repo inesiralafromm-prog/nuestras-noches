@@ -176,4 +176,60 @@ export function suggest(cur: Week, prev: Week, a: Answers, stage: 1 | 2 | 3 | nu
 /** Clave del repaso: el último día incluido (ayer). */
 export const reviewKey = (now = Date.now()) => addDays(dayKey(now), -1);
 
-export type Review = { id: string; from: string; to: string; answers: Answers; suggestion: Decision; decision: Decision; at: number; by: string; summary: string[] };
+export type Review = {
+  id: string;
+  from: string;
+  to: string;
+  answers: Answers;
+  suggestion: Decision;
+  decision: Decision;
+  at: number;
+  by: string;
+  summary: string[];
+  chosen?: 'suave' | 'desafio';
+  plan?: { title: string; steps: string[] };
+  nextWeek?: { title: string; steps: string[] };
+};
+
+export type Option = { key: 'suave' | 'desafio'; decision: Decision; title: string; steps: string[] };
+type Step = { title: string; steps: string[] };
+
+/** Próximo paso de cada etapa del programa (orientativo). */
+const STAGE_STEP: Record<1 | 2 | 3, Step> = {
+  1: { title: 'Sumar otra forma de consuelo', steps: ['Sumen otra forma de consuelo (brazos, caricias, voz), con el pecho siempre disponible.', 'Que el otro adulto acompañe algunos momentos de dormir.'] },
+  2: { title: 'Bajar un escalón de ayuda', steps: ['Reduzcan la ayuda de a un escalón (por ejemplo, de brazos a caricias en la cuna).', 'Si un escalón cuesta, vuelvan al anterior sin culpa.'] },
+  3: { title: 'Consolidar lo que funcionó', steps: ['Sostengan lo que funcionó y anoten qué les sirvió.', 'Repasen de nuevo en una semana.'] },
+};
+const KEEP: Step = { title: 'Sostener lo que ya hacen', steps: ['Seguir igual una semana más, sin sumar cambios.', 'Registrar cómo se duerme para ver si se afianza.'] };
+
+/**
+ * Convierte la sugerencia en opciones para elegir: una a su ritmo y, cuando es
+ * seguro, otra como desafío. Con enfermedad, angustia, molestias o familia
+ * desbordada no se propone desafío. También sugiere qué viene la semana próxima.
+ */
+export function options(sug: Suggestion, a: Answers, cur: Week, prev: Week, stage: 1 | 2 | 3 | null, day?: number): { list: Option[]; recommended: 'suave' | 'desafio'; nextWeek: Step } {
+  const st = (stage ?? 1) as 1 | 2 | 3;
+  const after = STAGE_STEP[Math.min(3, st + 1) as 1 | 2 | 3];
+  const worse = compare(cur, prev).filter((r) => r.trend === 'peor' && (r.id === 'wakings' || r.id === 'longest' || r.id === 'cries')).length >= 2;
+  const unsafe = sug.decision === 'pausar' || a.tolerance === 'angustia' || a.health === 'molestias' || worse;
+  const own: Option = { key: 'suave', decision: sug.decision, title: sug.title, steps: sug.next };
+
+  if (unsafe) return { list: [own], recommended: 'suave', nextWeek: sug.decision === 'pausar' ? { title: 'Retomar con calma', steps: ['Cuando esté todo más tranquilo, retomen desde el último paso que les funcionaba.'] } : { title: STAGE_STEP[st].title, steps: STAGE_STEP[st].steps } };
+  // semana de observación: no hay desafío de sueño todavía
+  if (stage === 1 && day && day < 7) return { list: [own], recommended: 'suave', nextWeek: STAGE_STEP[1] };
+  if (sug.decision === 'avanzar')
+    return {
+      list: [
+        { key: 'suave', decision: 'repetir', ...KEEP },
+        { key: 'desafio', decision: 'avanzar', title: sug.title, steps: sug.next },
+      ],
+      recommended: 'desafio',
+      nextWeek: st >= 3 ? STAGE_STEP[3] : after,
+    };
+  // repetir por pocos datos o porque no probaron el paso: el desafío es probarlo en un momento tranquilo
+  return {
+    list: [own, { key: 'desafio', decision: 'repetir', title: `Si se animan: ${STAGE_STEP[st].title.toLowerCase()}`, steps: ['Pruébenlo en un solo momento tranquilo (por ejemplo, la primera siesta).', ...STAGE_STEP[st].steps.slice(0, 1)] }],
+    recommended: 'suave',
+    nextWeek: STAGE_STEP[st],
+  };
+}
