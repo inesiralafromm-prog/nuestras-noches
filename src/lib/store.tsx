@@ -41,6 +41,7 @@ export type Store = {
   shifts: Shift[];
   notes: Note[];
   prefs: Prefs;
+  prefsLoaded: boolean;
   online: boolean;
   pending: number;
   error: string | null;
@@ -109,6 +110,7 @@ export function StoreProvider({ children, backend }: { children: ReactNode; back
   const [shifts, setShifts] = useState<Shift[]>([]);
   const [notes, setNotes] = useState<Note[]>([]);
   const [prefs, setPrefsState] = useState<Prefs>(DEFAULT_PREFS);
+  const [prefsLoaded, setPrefsLoaded] = useState(false);
   const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
   const [pending, setPending] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -321,6 +323,7 @@ export function StoreProvider({ children, backend }: { children: ReactNode; back
         const d = s.data() as Prefs;
         setPrefsState({ ...DEFAULT_PREFS, ...d, notify: { ...DEFAULT_PREFS.notify, ...(d.notify || {}) } });
       }
+      setPrefsLoaded(true);
     });
   }, [ready, me]);
 
@@ -415,6 +418,7 @@ export function StoreProvider({ children, backend }: { children: ReactNode; back
     shifts,
     notes,
     prefs,
+    prefsLoaded,
     online,
     pending,
     error,

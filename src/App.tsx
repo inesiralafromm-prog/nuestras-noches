@@ -18,6 +18,7 @@ import { minuteOfDay } from './lib/time';
 import { useSession } from './lib/supabase';
 import { syncPush } from './lib/push';
 import { SleepQuestions } from './components/SleepQuestions';
+import { Tour, openTour } from './components/Tour';
 
 export type Route = 'hoy' | 'registro' | 'plan' | 'evolucion' | 'biblioteca' | 'ajustes' | 'noche' | 'comidas' | 'salud' | 'repaso';
 const ROUTES: Route[] = ['hoy', 'registro', 'plan', 'evolucion', 'biblioteca', 'ajustes', 'noche', 'comidas', 'salud', 'repaso'];
@@ -134,7 +135,7 @@ function Shell() {
             [
               ['comidas', 'Comidas', 'spoon', 'Lo que va probando, plan y recetas'],
               ['salud', 'Salud', 'heart', 'Consultas, vitaminas y remedios'],
-              ['repaso', 'Repaso semanal', 'chart', '¿Avanzar, repetir o pausar?'],
+              ['repaso', 'Repaso semanal', 'chart', 'Elegir qué intentar esta semana'],
               ['biblioteca', 'Biblioteca', 'book', 'Artículos con fuentes'],
               ['noche', 'Asistente nocturno', 'moon', '¿Qué está pasando?'],
               ['ajustes', 'Familia y ajustes', 'gear', 'Personas, avisos, datos'],
@@ -156,7 +157,17 @@ function Shell() {
             </button>
           ))}
         </div>
+        <button
+          className="btn btn-ghost mt-3 w-full"
+          onClick={() => {
+            setMore(false);
+            openTour();
+          }}
+        >
+          ✨ Cómo usar la app
+        </button>
       </Sheet>
+      <Tour />
       <Toaster />
     </div>
   );

@@ -175,6 +175,7 @@ export type Prefs = {
   notify: Record<string, boolean>;
   quietFrom: string;
   quietTo: string;
+  tourSeen?: number; // cuándo vio el recorrido de bienvenida
 };
 
 export const DEFAULT_PREFS: Prefs = {

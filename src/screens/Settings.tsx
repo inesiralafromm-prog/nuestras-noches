@@ -1,3 +1,4 @@
+import { openTour } from '../components/Tour';
 import { useEffect, useState } from 'react';
 import { useStore } from '../lib/store';
 import type { Family, Prefs } from '../lib/model';
@@ -76,6 +77,15 @@ export function Settings() {
         </button>
       </div>
       <h1 className="mt-2 font-serif text-[38px] leading-none text-forest">Familia y ajustes</h1>
+
+      <button className="card mt-5 flex w-full items-center gap-3 p-4 text-left" onClick={openTour}>
+        <span className="text-3xl">✨</span>
+        <span className="min-w-0 flex-1">
+          <span className="block font-semibold">Cómo usar la app</span>
+          <span className="block text-sm text-muted">Un recorrido corto por todo lo que podés hacer.</span>
+        </span>
+        <Icon name="right" size={18} className="text-muted" />
+      </button>
 
       <Section title="Quiénes usan la app">
         <div className="card px-4">
