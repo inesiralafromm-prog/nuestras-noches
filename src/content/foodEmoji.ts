@@ -2,7 +2,7 @@
 const BY_ID: Record<string, string> = {
   zapallo: '🎃', calabacin: '🎃', boniato: '🍠', papa: '🥔', mandioca: '🥔', zanahoria: '🥕', zapallito: '🥒', zucchini: '🥒',
   brocoli: '🥦', coliflor: '🥦', espinaca: '🥬', acelga: '🥬', remolacha: '🫜', tomate: '🍅', berenjena: '🍆', choclo: '🌽',
-  arvejas: '🫛', chauchas: '🫛', banana: '🍌', manzana: '🍎', pera: '🍐', durazno: '🍑', ciruela: '🍑', frutilla: '🍓',
+  arvejas: '🫛', chauchas: '🫛', banana: '🍌', manzana: '🍎', pera: '🍐', durazno: '🍑', pelon: '🍑', ciruela: '🍑', frutilla: '🍓',
   arandanos: '🫐', uva: '🍇', kiwi: '🥝', melon: '🍈', sandia: '🍉', palta: '🥑', mandarina: '🍊', naranja: '🍊',
   avena: '🥣', arroz: '🍚', polenta: '🌽', semola: '🥣', fideos: '🍝', quinoa: '🌾', tapioca: '🥣', pan: '🍞',
   lentejas: '🫘', garbanzos: '🫘', porotos: '🫘', 'carne-vacuna': '🥩', 'carne-picada': '🥩', pollo: '🍗', cordero: '🍖',

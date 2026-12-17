@@ -141,6 +141,11 @@ export function Food() {
           </button>
         ))}
       </div>
+      {tab === 'hoy' && (
+        <button className="btn btn-primary mt-5 w-full text-[17px]" onClick={openMeal}>
+          🍽️ Anotar lo que comió
+        </button>
+      )}
       {tab === 'hoy' && <TodayFood data={data} onFood={setFood} onTab={setTab} />}
       {tab === 'alimentos' && <FoodGrid data={data} onFood={setFood} />}
       {tab === 'recetas' && <Recipes data={data} />}
@@ -281,6 +286,9 @@ function TodayFood({ data, onFood, onTab }: { data: Data; onFood: (f: FoodT) => 
           <>
             <p className="mb-2 mt-5 text-sm font-medium">¿Cómo le fue?</p>
             <Faces onPick={pick} />
+            <button className="btn btn-soft mt-3 w-full" onClick={openMeal}>
+              No comió esto: anotar lo que comió
+            </button>
             {nf && (
               <button className="mt-3 w-full text-center text-sm text-muted underline" onClick={() => rebuildFrom(today, [nf.id])}>
                 Hoy no tengo {nf.name.toLowerCase()}: cambiar
@@ -537,6 +545,21 @@ function HaveSheet({ open, data, onClose }: { open: boolean; data: Data; onClose
 
 const MEAL = new Map(MEAL_TYPES.map((m) => [m.v, m]));
 
+/** Abre la hoja para anotar una comida desde cualquier lado de la app */
+export const openMeal = () => window.dispatchEvent(new Event('nn-meal'));
+
+/** Hoja global para anotar lo que comió (la usa el botón + del medio) */
+export function MealHost() {
+  const data = useFood();
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const f = () => setOpen(true);
+    window.addEventListener('nn-meal', f);
+    return () => window.removeEventListener('nn-meal', f);
+  }, []);
+  return <MealSheet data={data} meal={null} open={open} onClose={() => setOpen(false)} />;
+}
+
 /** Lo que comió hoy, con horario, y el botón para registrar una comida */
 function MealsToday({ data }: { data: Data }) {
   const [edit, setEdit] = useState<MealLog | 'new' | null>(null);
@@ -607,7 +630,10 @@ function MealSheet({ data, meal, open, onClose }: { data: Data; meal: MealLog | 
   const known = FOODS.filter((f) => f.group !== 'grasas' && data.sum[f.id]);
   const query = q.trim().toLowerCase();
   const list = (query ? FOODS.filter((f) => f.group !== 'grasas' && f.name.toLowerCase().includes(query)) : known.length ? known : FOODS.filter((f) => f.group !== 'grasas')).slice(0, 60);
-  const toggle = (id: string) => setSel(sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id]);
+  const toggle = (id: string) => {
+    setSel(sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id]);
+    if (query) setQ('');
+  };
   const ok = !!when && (sel.length > 0 || other.trim().length > 0);
 
   const save = async () => {

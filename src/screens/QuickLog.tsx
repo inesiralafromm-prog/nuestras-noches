@@ -1,3 +1,4 @@
+import { openMeal } from './Food';
 import { useState } from 'react';
 import { useActions } from '../lib/actions';
 import type { Kind } from '../lib/model';
@@ -82,7 +83,10 @@ export function QuickLog({ open, onClose }: { open: boolean; onClose: () => void
           <Big icon="note" label="Observación" onClick={() => setEditor({ kind: 'note' })} />
           <Big icon="wave" label="Llanto o inquietud" onClick={() => setEditor({ kind: 'cry' })} />
           <Big icon="hand" label="Intento de conciliación" onClick={() => setEditor({ kind: 'settle' })} />
-          <Big icon="spoon" label="Comida" sub="Alimentación complementaria" onClick={() => setEditor({ kind: 'solids' })} />
+          <Big icon="spoon" label="Comida" sub="Alimentación complementaria" onClick={() => {
+              onClose();
+              openMeal();
+            }} />
           <Big icon="swap" label="Relevo" sub="Cambio de cuidador" onClick={() => setEditor({ kind: 'handoff' })} />
           <Big icon="clock" label="Registro anterior" sub="Cargar o corregir horas" onClick={() => setEditor({})} />
         </div>

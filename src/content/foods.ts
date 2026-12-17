@@ -267,6 +267,14 @@ export const FOODS: Food[] = [
     prepare: 'Maduro, pelado y pisado. Más adelante, algo pisado y después en trocitos.',
   },
   {
+    id: 'pelon',
+    name: 'Pelón',
+    group: 'frutas',
+    fromMonths: 6,
+    choking: 'Sacale siempre el carozo.',
+    prepare: 'Maduro, pelado, sin carozo y pisado. Más adelante, en trocitos blandos.',
+  },
+  {
     id: 'ciruela',
     name: 'Ciruela',
     group: 'frutas',

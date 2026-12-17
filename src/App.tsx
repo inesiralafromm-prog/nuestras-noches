@@ -3,7 +3,7 @@ import { StoreProvider, useStore } from './lib/store';
 import { Gate } from './Gate';
 import { Icon, Sheet, Toaster } from './components/ui';
 import { Health } from './screens/Health';
-import { Food } from './screens/Food';
+import { Food, MealHost } from './screens/Food';
 import { Review } from './screens/Review';
 import { QuickLog } from './screens/QuickLog';
 import { Onboarding } from './screens/Onboarding';
@@ -168,6 +168,7 @@ function Shell() {
         </button>
       </Sheet>
       <Tour />
+      <MealHost />
       <Toaster />
     </div>
   );
